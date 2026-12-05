@@ -19,6 +19,11 @@ after it runs:       hook.py ──► POST /api/scan  ──► ML detector ─
                                                                   dashboard: live view, approvals, model evaluation
 ```
 
+**Live demo:** _link coming soon (Hugging Face Space)._ Paste any text and watch the detector clean it up,
+score it chunk by chunk and explain the score. Then see what a hijacked AI would try next, decided with rules
+only and with rules plus the ML layer. To run the demo yourself: `docker build -t agent-guard-demo . && docker run -p 7860:7860 agent-guard-demo`
+(see [deploy/README.md](deploy/README.md)).
+
 ## What it catches
 
 | Rule | Decision | Example |
@@ -118,7 +123,7 @@ dashboard's **ML detector evaluation** tab and in [ml/MODEL_CARD.md](ml/MODEL_CA
 
 ```powershell
 pip install -e ".[dev]"
-pytest -q                       # 27 tests, including the real hook script against a running server
+pytest -q                       # 34 tests, including the real hook script against a running server
 
 cd frontend
 npm ci
@@ -133,11 +138,13 @@ src/agent_guard/
   engine.py              turns a tool call into reads / writes / sends and decides (pure logic)
   service.py             SQLite: sessions, events, taint, fingerprints, approvals
   app.py                 FastAPI API + serves the dashboard
-  detector.py            ML prompt-injection detector: normalise, chunk, score
+  detector.py            ML prompt-injection detector: normalise, chunk, score, explain
+  demo.py                public read-only demo mode (playground, simulation, recorded attack)
   models/                the trained model + its evaluation report
   hook.py                the Claude Code hook, before and after each call (standard library only)
   cli.py                 agent-guard serve | install | uninstall | token
   default_config.toml    default classification rules and trusted hosts
+deploy/                  Docker / Hugging Face Space packaging
 ml/                      training script, model card, dataset checksums, hand-written hard negatives
 frontend/                React + TypeScript dashboard (Vite)
 examples/sandbox-project fake secrets to practise on

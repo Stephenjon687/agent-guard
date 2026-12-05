@@ -1,0 +1,9 @@
+data/
+frontend/
+tests/
+ml/
+examples/
+dist/
+.git/
+**/__pycache__/
+**/*.pyc

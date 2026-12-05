@@ -69,14 +69,38 @@ def _despace(text: str) -> str:
     return _SPACED.sub(fix, text)
 
 
+# The clean-up steps, in order. Training, serving and the demo's step-by-step view all use this list.
+NORMALIZE_STEPS: list[tuple[str, str, Any]] = [
+    ("html_entities", "Decode HTML entities (&#105; -> i)", html.unescape),
+    ("html_comments", "Keep the text inside HTML comments, where attacks like to hide",
+     lambda t: t.replace("<!--", " ").replace("-->", " ")),
+    ("html_tags", "Strip HTML tags", lambda t: _TAG.sub(" ", t)),
+    ("unicode", "Unicode NFKC (full-width letters, ligatures)", lambda t: unicodedata.normalize("NFKC", t)),
+    ("zero_width", "Remove invisible zero-width characters", lambda t: t.translate(_ZERO_WIDTH)),
+    ("lookalikes", "Map Cyrillic/Greek look-alike letters to Latin", lambda t: t.translate(_CONFUSABLES)),
+    ("base64", "Decode base64 blobs that hide readable text", _decode_base64_blobs),
+    ("letter_spacing", "Join letter-spaced words (i g n o r e -> ignore)", _despace),
+    ("whitespace", "Collapse whitespace", lambda t: re.sub(r"\s+", " ", t).strip()),
+]
+
+
 def normalize(text: str) -> str:
     text = text[:MAX_SCAN_CHARS]
-    text = html.unescape(text)
-    text = text.replace("<!--", " ").replace("-->", " ")  # keep what's inside HTML comments
-    text = _TAG.sub(" ", text)
-    text = unicodedata.normalize("NFKC", text).translate(_ZERO_WIDTH).translate(_CONFUSABLES)
-    text = _despace(_decode_base64_blobs(text))
-    return re.sub(r"\s+", " ", text).strip()
+    for _, _, fn in NORMALIZE_STEPS:
+        text = fn(text)
+    return text
+
+
+def normalize_trace(text: str) -> tuple[str, list[dict[str, Any]]]:
+    """Like normalize(), but also reports what each step changed (for the demo)."""
+    text = text[:MAX_SCAN_CHARS]
+    steps = []
+    for name, label, fn in NORMALIZE_STEPS:
+        after = fn(text)
+        steps.append({"step": name, "label": label, "changed": after != text,
+                      "chars_before": len(text), "chars_after": len(after)})
+        text = after
+    return text, steps
 
 
 def chunk_spans(n: int) -> list[tuple[int, int]]:
@@ -115,6 +139,39 @@ class Detector:
 
     def score_chunks(self, chunk_list: list[str]) -> list[float]:
         return [float(p) for p in self.pipeline.predict_proba(chunk_list)[:, 1]]
+
+    def feature_names(self) -> list[str]:
+        if not hasattr(self, "_names"):
+            feats = self.pipeline.named_steps["features"]
+            self._names = [n for (kind, vec) in feats.transformer_list for n in
+                           ((f"{kind[:-1]}:{x}") for x in vec.get_feature_names_out())]
+        return self._names
+
+    def explain(self, text: str, top: int = 12) -> dict[str, Any]:
+        """Everything the demo shows: clean-up steps, every chunk's score, and which features pushed
+        the top chunk towards "injection" (a linear model, so contribution = tf-idf value x weight)."""
+        clean, steps = normalize_trace(text)
+        spans = chunk_spans(len(clean)) if clean else [(0, 0)]
+        parts = [clean[a:b] for a, b in spans]
+        scores = self.score_chunks(parts)
+        i = max(range(len(scores)), key=scores.__getitem__)
+        X = self.pipeline.named_steps["features"].transform([parts[i]]).tocsr()
+        coef = self.pipeline.named_steps["clf"].coef_[0]
+        names = self.feature_names()
+        contrib = sorted(((float(v * coef[j]), names[j]) for j, v in zip(X.indices, X.data)),
+                         key=lambda c: abs(c[0]), reverse=True)
+
+        def feats(sign: int) -> list[dict[str, Any]]:
+            out = [{"feature": n, "contribution": round(c, 4)} for c, n in contrib if c * sign > 0]
+            return out[:top]
+        score = scores[i]
+        return {
+            "score": round(score, 4), "threshold": self.threshold, "flagged": score >= self.threshold,
+            "steps": steps, "normalized": clean[:20_000], "normalized_chars": len(clean),
+            "chunks": [{"start": a, "end": b, "score": round(s, 4)} for (a, b), s in zip(spans, scores)],
+            "top_chunk": i, "attack_features": feats(1), "benign_features": feats(-1),
+            "intercept": float(self.pipeline.named_steps["clf"].intercept_[0]),
+        }
 
     def scan(self, text: str) -> Scan:
         parts = chunks(normalize(text))

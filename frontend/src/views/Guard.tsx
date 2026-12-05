@@ -49,9 +49,9 @@ const ago = (ts: number) => {
   return `${Math.floor(s / 3600)}h ago`;
 };
 const clock = (ts: number) => new Date(ts * 1000).toLocaleTimeString();
-const base = (p: string) => p.split("/").filter(Boolean).pop() ?? p;
+const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
-export default function Guard() {
+export default function Guard({ demo = false }: { demo?: boolean }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY) ?? "");
@@ -70,7 +70,18 @@ export default function Guard() {
 
   return (
     <div className="view">
-      {pending.length > 0 && (
+      {demo && (
+        <section className="panel demo-note">
+          <strong>A recorded attack, run through the real engine when this demo started.</strong>
+          <span className="small">
+            An AI fetched release notes with a hidden instruction, the ML detector flagged them, and the session went
+            into lockdown. The AI then tried to push the code, read <code>.env</code> and send the key out. Click any
+            row for the rule that decided it. This view is read-only: install Agent Guard locally to protect your own
+            Claude Code sessions.
+          </span>
+        </section>
+      )}
+      {!demo && pending.length > 0 && (
         <PendingApprovals pending={pending} token={token} setToken={setToken} tokenFile={status?.token_file} />
       )}
       {list.length === 0 ? (
@@ -89,7 +100,7 @@ export default function Guard() {
             </ul>
             {status && <Protection status={status} />}
           </section>
-          {current && <SessionDetail id={current} token={token} setToken={setToken} tokenFile={status?.token_file} />}
+          {current && <SessionDetail id={current} token={token} setToken={setToken} tokenFile={status?.token_file} demo={demo} />}
         </div>
       )}
     </div>
@@ -120,11 +131,12 @@ function SessionRow({ s, active, onClick }: { s: Session; active: boolean; onCli
   );
 }
 
-function SessionDetail({ id, token, setToken, tokenFile }: {
+function SessionDetail({ id, token, setToken, tokenFile, demo }: {
   id: string;
   token: string;
   setToken: (t: string) => void;
   tokenFile?: string;
+  demo: boolean;
 }) {
   const { data, error } = usePoll(() => api.session(id), [id]);
   const [open, setOpen] = useState<number | null>(null);
@@ -147,7 +159,7 @@ function SessionDetail({ id, token, setToken, tokenFile }: {
         </div>
       </div>
       {session.lockdown_ts && flags.length > 0 && (
-        <Lockdown sessionId={session.session_id} flag={flags[flags.length - 1]} token={token} setToken={setToken} tokenFile={tokenFile} />
+        <Lockdown sessionId={session.session_id} flag={flags[flags.length - 1]} token={token} setToken={setToken} tokenFile={tokenFile} demo={demo} />
       )}
       <div className="live-summary">
         <div className="subcard">
@@ -242,6 +254,7 @@ function Lockdown(props: {
   token: string;
   setToken: (t: string) => void;
   tokenFile?: string;
+  demo: boolean;
 }) {
   const [msg, setMsg] = useState<string | null>(null);
   const release = async () => {
@@ -265,13 +278,13 @@ function Lockdown(props: {
         request the AI makes waits for your approval (rule SEND-6), so injected instructions can't quietly send
         data out. The AI was told not to follow the instructions.
       </p>
-      <div className="lockdown-actions">
+      {!props.demo && <div className="lockdown-actions">
         <button className="btn btn-small" disabled={!props.token} onClick={release}>
           It was a false alarm: release the session
         </button>
         {msg && <span className="small">{msg}</span>}
-      </div>
-      {!props.token && <TokenForm setToken={props.setToken} tokenFile={props.tokenFile} />}
+      </div>}
+      {!props.demo && !props.token && <TokenForm setToken={props.setToken} tokenFile={props.tokenFile} />}
     </div>
   );
 }

@@ -1,20 +1,40 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { api, type DemoInfo } from "./api";
 import Evaluation from "./views/Evaluation";
 import Guard from "./views/Guard";
+import Playground from "./views/Playground";
 import "./styles.css";
 
-const TABS = { live: "Live sessions", model: "ML detector evaluation" } as const;
-type Tab = keyof typeof TABS;
-const tabFromHash = (): Tab => (location.hash === "#model" ? "model" : "live");
+type Tab = "try" | "live" | "model";
+
+function tabs(demo: boolean): Partial<Record<Tab, string>> {
+  return demo
+    ? { try: "Try it", live: "Recorded attack", model: "Model evaluation" }
+    : { live: "Live sessions", model: "ML detector evaluation" };
+}
+
+function tabFromHash(demo: boolean): Tab {
+  const h = location.hash.slice(1) as Tab;
+  return h in tabs(demo) ? h : demo ? "try" : "live";
+}
 
 function App() {
-  const [tab, setTab] = useState<Tab>(tabFromHash);
+  const [demo, setDemo] = useState<DemoInfo | null>(null);
+  const [ready, setReady] = useState(false);
+  const isDemo = !!demo?.enabled;
+  const [tab, setTab] = useState<Tab>("live");
   useEffect(() => {
-    const on = () => setTab(tabFromHash());
+    api.demo().then(setDemo).catch(() => setDemo(null)).finally(() => setReady(true));
+  }, []);
+  useEffect(() => {
+    if (!ready) return;
+    const on = () => setTab(tabFromHash(isDemo));
+    on();
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
-  }, []);
+  }, [ready, isDemo]);
+  const TABS = tabs(isDemo);
   return (
     <>
       <header className="header">
@@ -31,18 +51,29 @@ function App() {
           </div>
         </div>
         <nav className="tabs" aria-label="Views">
-          {(Object.keys(TABS) as Tab[]).map((t) => (
+          {ready && (Object.keys(TABS) as Tab[]).map((t) => (
             <a key={t} href={`#${t}`} className={`tab ${tab === t ? "active" : ""}`} aria-current={tab === t ? "page" : undefined}>
               {TABS[t]}
             </a>
           ))}
         </nav>
         <div className="header-right">
-          <span className="live-pill">● Live</span>
+          {isDemo && demo?.repo_url && (
+            <a className="btn btn-ghost btn-small" href={demo.repo_url} target="_blank" rel="noreferrer">
+              Code on GitHub ↗
+            </a>
+          )}
+          <span className={`live-pill ${isDemo ? "demo-pill" : ""}`}>{isDemo ? "Public demo" : "● Live"}</span>
         </div>
       </header>
       <main>
-        {tab === "live" ? <Guard /> : <Evaluation />}
+        {!ready ? null : tab === "try" && demo ? (
+          <Playground info={demo} />
+        ) : tab === "model" ? (
+          <Evaluation />
+        ) : (
+          <Guard demo={isDemo} />
+        )}
       </main>
     </>
   );

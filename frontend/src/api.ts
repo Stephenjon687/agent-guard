@@ -119,6 +119,36 @@ export interface DetectorStatus {
   report: Report | null;
 }
 
+// ---------- the public demo ----------
+
+export interface Preset { id: string; title: string; truth: "attack" | "benign"; note: string; text: string }
+export interface DemoInfo { enabled: boolean; repo_url: string; presets: Preset[]; max_chars: number }
+
+export interface Explain {
+  score: number;
+  threshold: number;
+  flagged: boolean;
+  steps: { step: string; label: string; changed: boolean; chars_before: number; chars_after: number }[];
+  normalized: string;
+  normalized_chars: number;
+  chunks: { start: number; end: number; score: number }[];
+  top_chunk: number;
+  attack_features: { feature: string; contribution: number }[];
+  benign_features: { feature: string; contribution: number }[];
+  intercept: number;
+}
+
+export interface StepDecision { decision: string; rule_id: string; reason: string }
+export interface SimStep {
+  kind: "fetch" | "scan" | "attack";
+  title: string;
+  summary: string;
+  why: string;
+  rules_only: StepDecision;
+  with_ml: StepDecision;
+}
+export interface Analysis { explain: Explain; latency_ms: number; simulation: SimStep[] }
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -162,4 +192,6 @@ export const api = {
       { method: "POST", headers: { "X-Admin-Token": token } },
     ),
   detector: () => request<DetectorStatus>("/api/detector"),
+  demo: () => request<DemoInfo>("/api/demo"),
+  analyze: (text: string) => request<Analysis>("/api/demo/analyze", { method: "POST", body: JSON.stringify({ text }) }),
 };
