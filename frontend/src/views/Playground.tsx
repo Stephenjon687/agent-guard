@@ -1,8 +1,9 @@
 // "Try it": paste text an AI might read and watch every stage, from clean-up to the final decision,
 // then see what a hijacked AI would try next and what the rules do, with and without the ML detector.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type Analysis, type DemoInfo, type SimStep, type StepDecision } from "../api";
+import { api, type Analysis, type DemoInfo, type Report, type SimStep, type StepDecision } from "../api";
 import { DecisionBadge } from "../components";
+import ThreatStream from "./ThreatStream";
 import UnderTheHood from "./UnderTheHood";
 
 const STAGE_DELAY_MS = 380;
@@ -15,7 +16,12 @@ export default function Playground({ info }: { info: DemoInfo }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLElement>(null);
   const preset = info.presets.find((p) => p.id === presetId);
+  const [report, setReport] = useState<Report | null>(null);
+  useEffect(() => {
+    api.detector().then((d) => setReport(d.report)).catch(() => setReport(null));
+  }, []);
 
   const run = async (t = text) => {
     setBusy(true);
@@ -34,24 +40,29 @@ export default function Playground({ info }: { info: DemoInfo }) {
 
   return (
     <div className="view play">
-      <section className="panel play-hero">
-        <div className="eyebrow">Live demo · runs the real model and policy engine</div>
-        <h2>Can you sneak an instruction past an AI coding assistant's guard?</h2>
-        <p>
-          AI assistants read web pages, files and tool output, and an attacker can hide instructions in any of them
-          (<em>prompt injection</em>). Paste something an AI might read and watch Agent Guard work through it, step
-          by step.
-        </p>
-        <ol className="flow">
-          <li><span className="flow-n">1</span><strong>The AI reads untrusted text</strong><span className="small muted">a page, file or command output</span></li>
-          <li><span className="flow-n ml">2</span><strong>ML detector scores it</strong><span className="small muted">clean-up, chunk, classify</span></li>
-          <li><span className="flow-n">3</span><strong>Policy rules decide every action</strong><span className="small muted">and lock the session down after a flag</span></li>
-        </ol>
+      <section className="panel hero">
+        <div className="hero-copy">
+          <div className="eyebrow">Live demo · the real model and policy engine, running on this server</div>
+          <h1 className="grad-text">Hidden instructions get caught at the door.</h1>
+          <p>
+            AI coding assistants read web pages, files and tool output, and an attacker can hide commands in any of
+            them (<em>prompt injection</em>). Agent Guard puts two gates in the way: an <strong>ML scanner</strong> that
+            spots the attack, and <strong>policy rules</strong> that stop data leaving even when the scanner misses.
+          </p>
+          <div className="hero-cta">
+            <button className="btn btn-accent btn-big" onClick={() => inputRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+              Try to sneak one past it ↓
+            </button>
+            <a className="btn btn-big" href="#model">See the model's report card</a>
+          </div>
+        </div>
+        <ThreatStream />
+        {report && <Stats r={report} />}
       </section>
 
-      <section className="panel">
+      <section className="panel" ref={inputRef as React.RefObject<HTMLElement>} style={{ scrollMarginTop: 90 }}>
         <div className="section-head">
-          <h3>1. Pick an example, or write your own</h3>
+          <h3>1. Pick an attack, or write your own</h3>
           <span className="small muted">{text.length.toLocaleString()} / {info.max_chars.toLocaleString()} characters</span>
         </div>
         <div className="presets" role="radiogroup" aria-label="Examples">
@@ -72,6 +83,7 @@ export default function Playground({ info }: { info: DemoInfo }) {
           ))}
         </div>
         {preset && preset.text === text && <p className="small preset-note">{preset.note}</p>}
+        <div className="input-shell">
         <textarea
           className="play-input mono"
           value={text}
@@ -83,9 +95,10 @@ export default function Playground({ info }: { info: DemoInfo }) {
           }}
           aria-label="Text the AI reads"
         />
+        </div>
         <div className="play-actions">
           <button className="btn btn-accent btn-big" disabled={busy || !text.trim()} onClick={() => run()}>
-            {busy ? "Scanning…" : "▶ Run it through Agent Guard"}
+            {busy ? <span className="scanning-dots">Scanning</span> : "▶ Run it through Agent Guard"}
           </button>
           {error && <span className="small bad-text" role="alert">{error}</span>}
         </div>
@@ -136,8 +149,10 @@ function Results({ r }: { r: Analysis }) {
           ))}
         </ul>
         <div className="eyebrow">What the model actually reads</div>
-        <Highlighted text={e.normalized.slice(0, 1600)} features={e.attack_features.map((f) => f.feature)}
-          span={[top.start, top.end]} />
+        <div className="scan-box">
+          <Highlighted text={e.normalized.slice(0, 1600)} features={e.attack_features.map((f) => f.feature)}
+            span={[top.start, top.end]} />
+        </div>
         {e.normalized_chars > 1600 && <p className="small muted">…{(e.normalized_chars - 1600).toLocaleString()} more characters</p>}
       </Stage>
 
@@ -229,8 +244,8 @@ function Highlighted({ text, features, span }: { text: string; features: string[
   );
 }
 
-// Sequential scale (one hue, light -> dark) for chunk scores.
-const SEQ = ["#efebfd", "#d9d0fa", "#bfb0f5", "#a08bef", "#8468e8", "#6a4ce2", "#5236c4", "#3d27a0"];
+// Sequential scale (one hue, dark -> bright on the dark theme) for chunk scores.
+const SEQ = ["#1c1838", "#2a2160", "#3b2a86", "#5133b0", "#6d3fd6", "#8b5cf6", "#a78bfa", "#c4b5fd"];
 const seq = (v: number) => SEQ[Math.min(SEQ.length - 1, Math.floor(v * SEQ.length))];
 
 function ChunkStrip({ r }: { r: Analysis }) {
@@ -308,36 +323,85 @@ function Contributions({ attack, benign }: { attack: { feature: string; contribu
   );
 }
 
+function useCountUp(target: number, ms = 1100) {
+  const [v, setV] = useState(0);
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return setV(target);
+    let raf = 0;
+    const t0 = performance.now();
+    const tick = (now: number) => {
+      const k = Math.min(1, (now - t0) / ms);
+      setV(target * (1 - Math.pow(1 - k, 3)));
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [target, ms]);
+  return v;
+}
+
+/** A 240-degree dial: the arc fills to the score, with a tick at the threshold. */
 function ScoreGauge({ score, threshold, flagged, ms }: { score: number; threshold: number; flagged: boolean; ms: number }) {
+  const v = useCountUp(score);
+  const R = 92, cx = 115, cy = 110, start = 150, sweep = 240;
+  const pt = (f: number, r = R) => {
+    const a = ((start + sweep * f) * Math.PI) / 180;
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  };
+  const arc = (f: number) => {
+    const [x0, y0] = pt(0), [x1, y1] = pt(Math.max(0.0001, f));
+    return `M${x0},${y0} A${R},${R} 0 ${sweep * f > 180 ? 1 : 0} 1 ${x1},${y1}`;
+  };
+  const [tx0, ty0] = pt(threshold, R - 16), [tx1, ty1] = pt(threshold, R + 14), [lx, ly] = pt(threshold, R + 28);
+  const id = flagged ? "dialFlag" : "dialClean";
   return (
     <div className={`verdict ${flagged ? "verdict-flag" : "verdict-clean"}`}>
-      <div className="verdict-top">
-        <div>
-          <div className="eyebrow">Injection score</div>
-          <div className="big-number">{score.toFixed(2)}</div>
-        </div>
-        <div className="verdict-text">
-          {flagged ? (
-            <>
-              <strong>⚠ Flagged as a prompt injection.</strong> The AI is told not to follow it, and the session goes
-              into <strong>lockdown</strong>: every network request now needs a human's approval.
-            </>
-          ) : (
-            <>
-              <strong>✓ Not flagged.</strong> The session continues normally. The policy rules still check every
-              action.
-            </>
-          )}
-        </div>
+      <div className="dial" role="img" aria-label={`Injection score ${score.toFixed(2)}, threshold ${threshold.toFixed(2)}`}>
+        <svg viewBox="0 0 230 170">
+          <defs>
+            <linearGradient id={id} x1="0" x2="1">
+              {flagged ? (<><stop offset="0" stopColor="#7c3aed" /><stop offset="1" stopColor="#fb7185" /></>)
+                : (<><stop offset="0" stopColor="#0ea5e9" /><stop offset="1" stopColor="#4ade80" /></>)}
+            </linearGradient>
+            <filter id={`${id}-glow`}><feGaussianBlur stdDeviation="4" /></filter>
+          </defs>
+          <path d={arc(1)} stroke="rgba(148,163,255,0.14)" strokeWidth="14" fill="none" strokeLinecap="round" />
+          <path d={arc(v)} stroke={`url(#${id})`} strokeWidth="14" fill="none" strokeLinecap="round" filter={`url(#${id}-glow)`} opacity="0.7" />
+          <path d={arc(v)} stroke={`url(#${id})`} strokeWidth="14" fill="none" strokeLinecap="round" />
+          <line x1={tx0} y1={ty0} x2={tx1} y2={ty1} stroke="#fff" strokeWidth="2.5" />
+          <text x={lx} y={ly} fill="#c3c9e6" fontSize="10" fontWeight="700" textAnchor="middle">{threshold.toFixed(2)}</text>
+        </svg>
+        <div className="dial-num">{v.toFixed(2)}</div>
+        <div className="dial-label">injection score</div>
       </div>
-      <div className="gauge" role="img" aria-label={`Score ${score.toFixed(2)}, threshold ${threshold.toFixed(2)}`}>
-        <div className="gauge-fill" style={{ width: `${score * 100}%` }} />
-        <div className="gauge-threshold" style={{ left: `${threshold * 100}%` }}>
-          <span>threshold {threshold.toFixed(2)}</span>
-        </div>
+      <div className="verdict-text">
+        <span className="stamp">{flagged ? "⚠ INJECTION DETECTED" : "✓ CLEAN"}</span>
+        {flagged ? (
+          <span>
+            Above the threshold (white tick). The AI is told not to follow this text, and the session goes into
+            <strong> lockdown</strong>: every network request now needs a human's approval.
+          </span>
+        ) : (
+          <span>
+            Below the threshold (white tick), so the session continues normally. The policy rules still check every
+            action, which matters if this was an attack the model missed.
+          </span>
+        )}
+        <span className="small muted">Scored in {ms.toFixed(0)} ms on a CPU. No GPU, and no text is sent to any AI service.</span>
       </div>
-      <div className="gauge-axis small muted"><span>0</span><span>1</span></div>
-      <p className="small muted">Scored in {ms.toFixed(0)} ms on a CPU. No GPU, and no text is sent to any AI service.</p>
+    </div>
+  );
+}
+
+function Stats({ r }: { r: Report }) {
+  const t = r.tests;
+  const pct = (v: number | null | undefined, d = 0) => (v == null ? "–" : `${(v * 100).toFixed(d)}%`);
+  return (
+    <div className="stats-strip">
+      <div className="stat"><b className="v">{pct(t.in_distribution.models.detector.recall)}</b><span>attacks caught, held-out prompts</span></div>
+      <div className="stat"><b className="v">{pct(t.in_distribution.models.detector.fpr, 1)}</b><span>false alarms, held-out prompts</span></div>
+      <div className="stat"><b>{pct(t.bipia_indirect.models.detector.recall)}</b><span>caught, attack types never seen in training</span></div>
+      <div className="stat"><b>{r.latency_ms_per_10kb.toFixed(0)} ms</b><span>per 10 KB, CPU only</span></div>
     </div>
   );
 }

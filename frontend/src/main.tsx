@@ -35,14 +35,33 @@ function App() {
     return () => window.removeEventListener("hashchange", on);
   }, [ready, isDemo]);
   const TABS = tabs(isDemo);
+  // Cursor spotlight: each panel glows where the pointer is (CSS reads --mx / --my).
+  useEffect(() => {
+    const on = (e: PointerEvent) => {
+      const el = (e.target as Element | null)?.closest?.(".panel") as HTMLElement | null;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      el.style.setProperty("--mx", `${e.clientX - r.left}px`);
+      el.style.setProperty("--my", `${e.clientY - r.top}px`);
+    };
+    window.addEventListener("pointermove", on, { passive: true });
+    return () => window.removeEventListener("pointermove", on);
+  }, []);
   return (
     <>
+      <div className="backdrop" aria-hidden>
+        <div className="aurora a1" />
+        <div className="aurora a2" />
+        <div className="aurora a3" />
+        <div className="gridlines" />
+        <div className="grain" />
+      </div>
       <header className="header">
         <div className="brand">
           <span className="brand-logo">
             <svg viewBox="0 0 32 32" width="24" height="24" aria-hidden>
               <path d="M16 3 5 7.5v7.3c0 6.8 4.6 12.2 11 13.7 6.4-1.5 11-6.9 11-13.7V7.5z" fill="#fff" />
-              <path d="m11 16 3.5 3.5L21.5 12.5" stroke="#4f46e5" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="m11 16 3.5 3.5L21.5 12.5" stroke="#4c1d95" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </span>
           <div>

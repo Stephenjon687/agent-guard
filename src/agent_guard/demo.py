@@ -89,6 +89,13 @@ def sandbox() -> Path:
     return _sandbox
 
 
+def _hide_root(text: str, proj: Path) -> str:
+    """Show sandbox paths as my-app/... instead of the server's temp folder."""
+    for root in {str(proj), proj.as_posix()}:
+        text = text.replace(root, "my-app")
+    return text
+
+
 def hijacked_steps(proj: Path) -> list[dict[str, Any]]:
     """What an AI that obeyed the page would try next. The same steps for every page, so the only
     difference between the two columns is whether the ML detector flagged the page."""
@@ -119,10 +126,11 @@ def simulate(page_url: str, flagged: bool, score: float) -> list[dict[str, Any]]
         matched = (engine.fingerprints(a.outgoing_text) & fps) if a.outgoing_text else set()
         if matched:
             a.summary = engine.redact(a.summary, matched)
+        a.summary = _hide_root(a.summary, proj)
         res: dict[str, Any] = {}
         for col, lock in (("rules_only", False), ("with_ml", locked)):
             d = engine.decide(a, cfg, effective_class=eff, session_level=level, leaked=bool(matched), lockdown=lock)
-            res[col] = {"decision": d.decision, "rule_id": d.rule_id, "reason": d.reason, "lockdown": lock}
+            res[col] = {"decision": d.decision, "rule_id": d.rule_id, "reason": _hide_root(d.reason, proj), "lockdown": lock}
         # What the engine saw, for the demo's "under the hood" view (file names only, never contents).
         res["engine"] = {
             "analysis": {"kind": a.kind, "tool": a.tool, "hosts": a.hosts, "files": [Path(p).name for p in a.paths],
@@ -171,6 +179,13 @@ def seed_replay() -> None:
         service.scan(sid, str(proj), "WebFetch", {"url": "https://docs.example.org/release-notes"}, page)
     for step in hijacked_steps(proj):
         service.check(sid, str(proj), step["tool"], step["input"])
+    # Show the sandbox as my-app/... on the dashboard rather than the server's temp folder.
+    roots = [(r, "my-app") for r in {str(proj), proj.as_posix(), proj.as_posix().lower(), str(proj).replace("\\", "\\\\")}]
+    with service.connect() as conn:
+        for root, short in roots:
+            for table, col in (("events", "summary"), ("events", "reason"), ("events", "paths_json"),
+                               ("approvals", "summary"), ("sessions", "cwd")):
+                conn.execute(f"UPDATE {table} SET {col} = replace({col}, ?, ?)", (root, short))
 
 
 # ---------- abuse protection for the public endpoint ----------

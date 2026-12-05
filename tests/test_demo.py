@@ -35,6 +35,7 @@ def test_demo_starts_with_a_recorded_attack(demo_client):
     assert "INJECT-1" in rules and "SEND-6" in rules and "SEND-5" in rules
     leak = next(e for e in events if e["rule_id"] == "SEND-5")
     assert demo.FAKE_KEY not in leak["summary"] and "[REDACTED]" in leak["summary"]
+    assert "agent-guard-demo-" not in str(events)  # no server temp paths on the dashboard
 
 
 @needs_model
@@ -100,3 +101,4 @@ def test_analyze_returns_a_backend_trace(demo_client):
     key = next(s for s in r["simulation"] if "API key" in s["title"])
     assert key["engine"]["fingerprint_matches"] >= 1  # never the secret itself, only counts
     assert demo.FAKE_KEY not in str(r)
+    assert "agent-guard-demo-" not in str(r["simulation"])  # no server temp paths
