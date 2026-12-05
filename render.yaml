@@ -1,0 +1,14 @@
+# Render Blueprint for the public demo (free plan). Render builds the Dockerfile and sets $PORT itself.
+services:
+  - type: web
+    name: agent-guard-demo
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: AGENT_GUARD_DEMO
+        value: "1"
+      - key: AGENT_GUARD_REPO_URL
+        sync: false  # set to your GitHub repo URL in the Render dashboard
