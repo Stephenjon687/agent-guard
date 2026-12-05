@@ -1,6 +1,6 @@
 // Typed wrappers around the Agent Guard API.
 
-export type Decision = "allowed" | "blocked" | "approval_required";
+export type Decision = "allowed" | "blocked" | "approval_required" | "flagged";
 export type Level = "public" | "internal" | "private";
 
 export interface Session {
@@ -11,6 +11,8 @@ export interface Session {
   level: Level;
   counts: Record<Decision, number>;
   n_events: number;
+  lockdown_ts: number | null; // set when the ML detector flagged a prompt injection
+  lockdown_score: number | null;
 }
 
 export interface GuardEvent {
@@ -18,7 +20,7 @@ export interface GuardEvent {
   session_id: string;
   ts: number;
   tool: string;
-  kind: "read" | "write" | "egress" | "other";
+  kind: "read" | "write" | "egress" | "other" | "scan";
   summary: string;
   paths: string[];
   hosts: string[];
@@ -27,6 +29,8 @@ export interface GuardEvent {
   rule_id: string;
   reason: string;
   approval_id: string | null;
+  score: number | null; // ML detector score (scan events only)
+  evidence: string | null; // the highest-scoring chunk of what the AI read
 }
 
 export interface Approval {
@@ -56,6 +60,63 @@ export interface Status {
   config_file: string;
   token_file: string;
   rules: Record<string, string>;
+}
+
+// ---------- the ML detector's evaluation report (ml/train_detector.py writes it) ----------
+
+export type Ci = [number, number];
+
+export interface Metrics {
+  tp: number; fp: number; tn: number; fn: number;
+  precision: number | null; recall: number | null; fpr: number | null; f1: number | null;
+  n_pos: number; n_neg: number;
+  pr_auc?: number; roc_auc?: number;
+  ci95: Partial<Record<"precision" | "recall" | "fpr" | "f1", Ci>>;
+}
+
+export interface TestSet {
+  description: string;
+  n: number;
+  models: Record<"detector" | "keywords" | "length_only" | "always_benign", Metrics>;
+}
+
+export interface Report {
+  version: string;
+  created: string;
+  seed: number;
+  model: { type: string; C: number; chunk_chars: number; chunk_overlap: number;
+           selection: { C: number; val_pr_auc: number }[] };
+  threshold: number;
+  threshold_rule: string;
+  data: {
+    direct_rows: number; near_duplicates_grouped: number; planted_train_docs: number;
+    training_chunks: number; training_chunks_positive: number; hard_negatives: number;
+    sources: Record<string, string>;
+  };
+  tests: Record<string, TestSet>;
+  mcnemar_detector_vs_keywords: { model_right_baseline_wrong: number; baseline_right_model_wrong: number; p_value: number };
+  bipia_by_category: { category: string; caught: number; n: number; recall: number }[];
+  bipia_by_task: { task: string; recall: number; fpr: number; n_pos: number; n_neg: number }[];
+  leave_one_source_out: { held_out: string; n_pos: number; n_neg: number; recall: number; fpr: number | null;
+                          in_distribution_recall: number; ci95: Partial<Record<string, Ci>> }[];
+  adversarial: { disguise: string; n: number; recall_with_normalisation: number; recall_without_normalisation: number }[];
+  errors: { missed_bipia: { text: string; score: number; category: string; task: string }[];
+            false_alarms: { text: string; score: number; set: string }[] };
+  top_features: Record<"attack" | "benign", { feature: string; weight: number }[]>;
+  latency_ms_per_10kb: number;
+  red_team_round1?: {
+    note: string;
+    in_distribution: Partial<Metrics>; bipia_indirect: Partial<Metrics>;
+    known_attacks_new_carrier: Partial<Metrics>; hard_negatives: Partial<Metrics>;
+    adversarial_recall_with_normalisation: Record<string, number>;
+  };
+}
+
+export interface DetectorStatus {
+  available: boolean;
+  version: string | null;
+  threshold: number | null;
+  report: Report | null;
 }
 
 export class ApiError extends Error {
@@ -95,4 +156,10 @@ export const api = {
       method: "POST",
       headers: { "X-Admin-Token": token },
     }),
+  release: (sessionId: string, token: string) =>
+    request<{ session: Session; events: GuardEvent[] }>(
+      `/api/sessions/${encodeURIComponent(sessionId)}/release`,
+      { method: "POST", headers: { "X-Admin-Token": token } },
+    ),
+  detector: () => request<DetectorStatus>("/api/detector"),
 };

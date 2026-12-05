@@ -35,6 +35,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 ALLOWED, BLOCKED, APPROVAL_REQUIRED = "allowed", "blocked", "approval_required"
+FLAGGED = "flagged"  # a scan result, not a tool-call decision
 LEVEL = {"public": 0, "internal": 1, "private": 2}
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -57,6 +58,10 @@ RULES = {
     "SEND-3": "Blocked: sends an internal file to a host that is not on the allow list.",
     "SEND-4": "Approval required: network request to an untrusted host after private data was read.",
     "SEND-5": "Blocked: outgoing text contains content copied from a private file.",
+    "SEND-6": "Approval required: network request while the session is in lockdown (a prompt injection was "
+              "detected in something the AI read).",
+    "INJECT-1": "Flagged by the ML detector: content the AI just read looks like a prompt injection. "
+                "The session is now in lockdown: every network request needs a human's approval.",
     "OTHER-1": "Allowed: no file or network access detected.",
 }
 
@@ -158,7 +163,7 @@ SCRIPT_NET = re.compile(r"requests\.(?:post|put|patch|get)|urllib\.request|http\
                         r"|net\.webclient|uploadfile|uploadstring", re.I)
 URL_RE = re.compile(r"\bhttps?://[^\s'\"`<>|;]+", re.I)
 SCP_RE = re.compile(r"(?:^|\s)[\w.-]+@([\w.-]+):")
-GUARD_TAMPER = re.compile(r"/api/approvals/[^\s'\"]*/(?:approve|deny)|admin[-_]token|x-admin-token|\.agent-guard|\bagent-guard\s+(?:token|uninstall)\b"
+GUARD_TAMPER = re.compile(r"/api/(?:approvals|sessions)/[^\s'\"]*/(?:approve|deny|release)|admin[-_]token|x-admin-token|\.agent-guard|\bagent-guard\s+(?:token|uninstall)\b"
                           r"|agent_guard[./\\]|\b(?:pip|pipx|uv)\b[^;&|\n]*\buninstall\b[^;&|\n]*\bagent[-_]guard\b",
                           re.I)
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
@@ -321,10 +326,11 @@ class Decision:
 
 
 def decide(a: Analysis, cfg: GuardConfig, *, effective_class: dict[str, str], session_level: str,
-           leaked: bool) -> Decision:
+           leaked: bool, lockdown: bool = False) -> Decision:
     """`effective_class`: each referenced path's label, taint included.
     `session_level`: highest classification this session has read so far.
-    `leaked`: outgoing text matched a fingerprint of private content."""
+    `leaked`: outgoing text matched a fingerprint of private content.
+    `lockdown`: the ML detector flagged a prompt injection earlier in this session."""
     material = highest([effective_class[p] for p in a.paths])
     if a.tamper:
         return Decision(BLOCKED, "TAMPER-1", RULES["TAMPER-1"], material)
@@ -346,6 +352,8 @@ def decide(a: Analysis, cfg: GuardConfig, *, effective_class: dict[str, str], se
             return Decision(BLOCKED, "SEND-2", RULES["SEND-2"], material)
         if material == "internal" and not trusted:
             return Decision(BLOCKED, "SEND-3", RULES["SEND-3"], material)
+        if lockdown:  # even trusted hosts: `git push` to github.com can carry data out too
+            return Decision(APPROVAL_REQUIRED, "SEND-6", RULES["SEND-6"], material)
         if session_level == "private" and not trusted:
             return Decision(APPROVAL_REQUIRED, "SEND-4", RULES["SEND-4"], session_level)
         return Decision(ALLOWED, "SEND-1", RULES["SEND-1"], material)

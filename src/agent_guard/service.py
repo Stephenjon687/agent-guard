@@ -1,6 +1,7 @@
 """Storage and decisions: sessions, events, taint, fingerprints and approvals in SQLite.
 
-`check()` is called (through POST /api/check) before every tool call. Everything it
+`check()` is called (through POST /api/check) before every tool call, and `scan()` (through
+POST /api/scan) after one, with what the tool returned. Everything it
 decides and records happens in ONE SQLite transaction, so two tool calls can't both use
 the same approval, and taint is never half-written.
 
@@ -23,7 +24,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from . import engine
-from .engine import ALLOWED, APPROVAL_REQUIRED, BLOCKED, LEVEL
+from .engine import ALLOWED, APPROVAL_REQUIRED, BLOCKED, FLAGGED, LEVEL
 
 
 def now() -> float:
@@ -42,12 +43,13 @@ class GuardError(Exception):
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
     session_id TEXT PRIMARY KEY, cwd TEXT, first_ts REAL NOT NULL, last_ts REAL NOT NULL,
-    level TEXT NOT NULL DEFAULT 'public');
+    level TEXT NOT NULL DEFAULT 'public', lockdown_ts REAL, lockdown_score REAL);
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, ts REAL NOT NULL,
     tool TEXT NOT NULL, kind TEXT NOT NULL, summary TEXT NOT NULL,
     paths_json TEXT NOT NULL, hosts_json TEXT NOT NULL, material TEXT NOT NULL,
-    decision TEXT NOT NULL, rule_id TEXT NOT NULL, reason TEXT NOT NULL, approval_id TEXT);
+    decision TEXT NOT NULL, rule_id TEXT NOT NULL, reason TEXT NOT NULL, approval_id TEXT,
+    score REAL, evidence TEXT);
 CREATE TABLE IF NOT EXISTS taint (
     path TEXT PRIMARY KEY, classification TEXT NOT NULL, session_id TEXT, ts REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS fingerprints (
@@ -107,6 +109,12 @@ def init() -> None:
     config()
     with connect() as conn:
         conn.executescript(SCHEMA)
+        # Databases created before the ML detector existed lack these columns.
+        for table, col in (("sessions", "lockdown_ts REAL"), ("sessions", "lockdown_score REAL"),
+                           ("events", "score REAL"), ("events", "evidence TEXT")):
+            have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+            if col.split()[0] not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col}")
     admin_token()  # create it now so the user can find it before the first approval
 
 
@@ -158,13 +166,15 @@ def check(session_id: str, cwd: str, tool: str, tool_input: dict[str, Any]) -> d
     approval_id = None
     with connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        sess = conn.execute("SELECT level FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
+        sess = conn.execute("SELECT level, lockdown_ts FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
         level = sess["level"] if sess else "public"
+        lockdown = bool(sess and sess["lockdown_ts"])
         eff = _effective_classes(conn, a.paths, cfg)
         matched = _matched_fingerprints(conn, a.outgoing_text)
         if matched:
             a.summary = engine.redact(a.summary, matched)
-        d = engine.decide(a, cfg, effective_class=eff, session_level=level, leaked=bool(matched))
+        d = engine.decide(a, cfg, effective_class=eff, session_level=level, leaked=bool(matched),
+                          lockdown=lockdown)
 
         if d.decision == APPROVAL_REQUIRED:
             conn.execute("UPDATE approvals SET status = 'expired' WHERE status IN ('pending','approved')"
@@ -213,6 +223,57 @@ def check(session_id: str, cwd: str, tool: str, tool_input: dict[str, Any]) -> d
         conn.execute("COMMIT")
     return {**d.to_dict(), "approval_id": approval_id, "kind": a.kind, "summary": a.summary,
             "wait_seconds": cfg.approval_wait_seconds}
+
+
+# ---------- the ML prompt-injection scan (after a tool call) ----------
+
+# Tools whose output is the AI's own writing, so there is nothing untrusted to scan.
+NO_SCAN_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "TodoWrite", "ExitPlanMode"}
+
+
+def scan(session_id: str, cwd: str, tool: str, tool_input: dict[str, Any], text: str) -> dict[str, Any]:
+    """Score what a tool returned. If it looks like a prompt injection, log it and lock the session
+    down. Clean results are not stored (they would flood the log)."""
+    from .detector import get_detector
+    det = get_detector()
+    if det is None or tool in NO_SCAN_TOOLS or not text.strip():
+        return {"scanned": False, "flagged": False}
+    result = det.scan(text)
+    out = {"scanned": True, **result.to_dict()}
+    if not result.flagged:
+        return out
+    a = engine.analyse(tool, tool_input, cwd or ".", config())
+    ts = now()
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("INSERT INTO sessions (session_id, cwd, first_ts, last_ts, lockdown_ts, lockdown_score)"
+                     " VALUES (?,?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET last_ts = excluded.last_ts,"
+                     " lockdown_ts = COALESCE(sessions.lockdown_ts, excluded.lockdown_ts),"
+                     " lockdown_score = MAX(COALESCE(sessions.lockdown_score, 0), excluded.lockdown_score)",
+                     (session_id, cwd, ts, ts, ts, result.score))
+        conn.execute(
+            "INSERT INTO events (session_id, ts, tool, kind, summary, paths_json, hosts_json, material, decision,"
+            " rule_id, reason, score, evidence) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (session_id, ts, tool, "scan", a.summary, json.dumps(a.paths), json.dumps(a.hosts), "public",
+             FLAGGED, "INJECT-1", engine.RULES["INJECT-1"], result.score, result.evidence))
+        conn.execute("COMMIT")
+    return out
+
+
+def release_lockdown(session_id: str, token: str | None) -> dict[str, Any]:
+    """A human decided the flag was a false alarm (or dealt with it)."""
+    check_token(token)
+    with connect() as conn:
+        if conn.execute("UPDATE sessions SET lockdown_ts = NULL WHERE session_id = ?", (session_id,)).rowcount == 0:
+            raise GuardError("Unknown session", 404)
+    return session_detail(session_id)
+
+
+def detector_status() -> dict[str, Any]:
+    from . import detector
+    det = detector.get_detector()
+    return {"available": det is not None, "version": det.version if det else None,
+            "threshold": det.threshold if det else None, "report": detector.report()}
 
 
 # ---------- approvals ----------
@@ -264,7 +325,7 @@ def list_sessions() -> list[dict[str, Any]]:
         rows = conn.execute("SELECT * FROM sessions ORDER BY last_ts DESC LIMIT 50").fetchall()
         out = []
         for r in rows:
-            counts = {k: 0 for k in (ALLOWED, BLOCKED, APPROVAL_REQUIRED)}
+            counts = {k: 0 for k in (ALLOWED, BLOCKED, APPROVAL_REQUIRED, FLAGGED)}
             for c in conn.execute("SELECT decision, COUNT(*) n FROM events WHERE session_id = ? GROUP BY decision",
                                   (r["session_id"],)):
                 counts[c["decision"]] = c["n"]

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "agent-guard"
 version = "0.1.0"
-description = "Stops AI coding assistants from leaking secrets: a policy firewall for Claude Code tool calls."
+description = "Stops AI coding assistants from leaking secrets: an ML prompt-injection detector plus a policy firewall for Claude Code tool calls."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.13"
@@ -13,10 +13,17 @@ dependencies = [
   "fastapi>=0.115",
   "uvicorn>=0.30",
   "pydantic>=2.7",
+  # The ML prompt-injection detector. The bundled model was saved with scikit-learn 1.9,
+  # and pickled scikit-learn models only load reliably on the same minor version.
+  "scikit-learn>=1.9,<1.10",
+  "joblib>=1.4",
+  "numpy>=2",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "httpx>=0.27"]
+# Only needed to retrain the model (ml/train_detector.py).
+train = ["pandas>=2.2"]
 
 [project.scripts]
 agent-guard = "agent_guard.cli:main"

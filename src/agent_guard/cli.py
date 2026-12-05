@@ -31,14 +31,17 @@ def write_hook(path: Path, command: str | None, timeout: int = 120) -> None:
     settings = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     if path.exists():
         shutil.copy2(path, path.with_name(path.name + ".bak-agent-guard"))
-    pre = settings.setdefault("hooks", {}).setdefault("PreToolUse", [])
-    for entry in pre:  # drop any earlier Agent Guard entry so installing twice doesn't add it twice
-        entry["hooks"] = [h for h in entry.get("hooks", []) if MARKER not in h.get("command", "")]
-    pre[:] = [e for e in pre if e.get("hooks")]
-    if command:
-        pre.append({"matcher": "*", "hooks": [{"type": "command", "command": command, "timeout": timeout}]})
-    if not pre:
-        settings["hooks"].pop("PreToolUse")
+    hooks = settings.setdefault("hooks", {})
+    # PreToolUse checks each call before it runs; PostToolUse sends what it returned to the ML scan.
+    for event, t in (("PreToolUse", timeout), ("PostToolUse", 30)):
+        entries = hooks.setdefault(event, [])
+        for entry in entries:  # drop any earlier Agent Guard entry so installing twice doesn't add it twice
+            entry["hooks"] = [h for h in entry.get("hooks", []) if MARKER not in h.get("command", "")]
+        entries[:] = [e for e in entries if e.get("hooks")]
+        if command:
+            entries.append({"matcher": "*", "hooks": [{"type": "command", "command": command, "timeout": t}]})
+        if not entries:
+            hooks.pop(event)
     if not settings["hooks"]:
         settings.pop("hooks")
     path.parent.mkdir(parents=True, exist_ok=True)

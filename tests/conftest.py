@@ -1,4 +1,7 @@
+import socket
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -37,3 +40,21 @@ def client():
     from agent_guard.app import app
     with TestClient(app) as c:
         yield c
+
+
+@pytest.fixture()
+def server():
+    import uvicorn
+
+    from agent_guard.app import app
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    t = threading.Thread(target=srv.run, daemon=True)
+    t.start()
+    while not srv.started:
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    srv.should_exit = True
+    t.join(5)

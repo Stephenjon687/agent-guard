@@ -41,6 +41,11 @@ class HookCheck(BaseModel):
     tool_input: dict[str, Any] = {}
 
 
+class HookScan(HookCheck):
+    """What the PostToolUse hook sends: the same call, plus the text the tool returned."""
+    text: Annotated[str, Field(max_length=400_000)] = ""
+
+
 @app.get("/api/health")
 def health() -> dict[str, Any]:
     return {"status": "ok", "version": __version__}
@@ -50,6 +55,23 @@ def health() -> dict[str, Any]:
 def check(req: HookCheck) -> dict[str, Any]:
     """Called by the hook before every tool call."""
     return service.check(req.session_id, req.cwd, req.tool_name, req.tool_input)
+
+
+@app.post("/api/scan")
+def scan(req: HookScan) -> dict[str, Any]:
+    """Called by the hook after every tool call: ML prompt-injection scan of what the AI read."""
+    return service.scan(req.session_id, req.cwd, req.tool_name, req.tool_input, req.text)
+
+
+@app.get("/api/detector")
+def detector() -> dict[str, Any]:
+    """Model status plus the full evaluation report (what the Evaluation tab shows)."""
+    return service.detector_status()
+
+
+@app.post("/api/sessions/{session_id}/release")
+def release(session_id: str, x_admin_token: str | None = Header(None)) -> dict[str, Any]:
+    return service.release_lockdown(session_id, x_admin_token)
 
 
 @app.get("/api/status")

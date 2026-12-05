@@ -11,6 +11,7 @@ const KIND_LABEL: Record<string, string> = {
   write: "Write",
   egress: "Network",
   other: "Other",
+  scan: "ML scan",
 };
 
 function usePoll<T>(fn: () => Promise<T>, deps: unknown[] = []) {
@@ -88,7 +89,7 @@ export default function Guard() {
             </ul>
             {status && <Protection status={status} />}
           </section>
-          {current && <SessionDetail id={current} />}
+          {current && <SessionDetail id={current} token={token} setToken={setToken} tokenFile={status?.token_file} />}
         </div>
       )}
     </div>
@@ -102,6 +103,7 @@ function SessionRow({ s, active, onClick }: { s: Session; active: boolean; onCli
         <div className="live-session-top">
           <strong>{base(s.cwd) || "session"}</strong>
           <ClassTag cls={s.level} />
+          {s.lockdown_ts && <span className="badge badge-inject">⚠ Lockdown</span>}
           <span className="muted small live-ago">{ago(s.last_ts)}</span>
         </div>
         <div className="muted small mono">{s.session_id.slice(0, 8)}</div>
@@ -111,20 +113,28 @@ function SessionRow({ s, active, onClick }: { s: Session; active: boolean; onCli
           <span className={`badge ${s.counts.approval_required ? "badge-warn" : "badge-muted"}`}>
             ⏸ {s.counts.approval_required}
           </span>
+          {s.counts.flagged > 0 && <span className="badge badge-inject">⚠ {s.counts.flagged}</span>}
         </div>
       </button>
     </li>
   );
 }
 
-function SessionDetail({ id }: { id: string }) {
+function SessionDetail({ id, token, setToken, tokenFile }: {
+  id: string;
+  token: string;
+  setToken: (t: string) => void;
+  tokenFile?: string;
+}) {
   const { data, error } = usePoll(() => api.session(id), [id]);
   const [open, setOpen] = useState<number | null>(null);
   if (error && !data) return <ErrorState error={error} />;
   if (!data) return <section className="panel">Loading…</section>;
   const { session, events } = data;
-  const sends = events.filter((e) => e.kind === "egress").length;
-  const blocked = events.filter((e) => e.decision === "blocked").length;
+  const checked = events.filter((e) => e.kind !== "scan");
+  const sends = checked.filter((e) => e.kind === "egress").length;
+  const blocked = checked.filter((e) => e.decision === "blocked").length;
+  const flags = events.filter((e) => e.decision === "flagged");
   return (
     <section className="panel">
       <div className="section-head">
@@ -136,10 +146,17 @@ function SessionDetail({ id }: { id: string }) {
           <span className="muted small">Highest data read:</span> <ClassTag cls={session.level} />
         </div>
       </div>
+      {session.lockdown_ts && flags.length > 0 && (
+        <Lockdown sessionId={session.session_id} flag={flags[flags.length - 1]} token={token} setToken={setToken} tokenFile={tokenFile} />
+      )}
       <div className="live-summary">
         <div className="subcard">
           <div className="eyebrow">Tool calls checked</div>
-          <div className="big-number">{events.length}</div>
+          <div className="big-number">{checked.length}</div>
+        </div>
+        <div className="subcard">
+          <div className="eyebrow">Injections flagged</div>
+          <div className="big-number">{flags.length}</div>
         </div>
         <div className="subcard">
           <div className="eyebrow">Blocked</div>
@@ -172,6 +189,12 @@ function EventRow({ e, open, toggle }: { e: GuardEvent; open: boolean; toggle: (
             {e.material !== "public" && <ClassTag cls={e.material} />}
           </span>
           <span className="ev-sub mono">{e.summary}</span>
+          {e.decision === "flagged" && e.evidence && (
+            <span className="evidence">
+              <span className="eyebrow">What the ML detector saw · score {e.score?.toFixed(2)}</span>
+              <span className="evidence-text">{e.evidence}</span>
+            </span>
+          )}
           {open && (
             <span className="live-reason">
               <strong>{e.rule_id}</strong> {e.reason}
@@ -190,13 +213,75 @@ function EventRow({ e, open, toggle }: { e: GuardEvent; open: boolean; toggle: (
   );
 }
 
+function TokenForm(props: { setToken: (t: string) => void; tokenFile?: string }) {
+  const [draft, setDraft] = useState("");
+  return (
+    <form
+      className="live-token"
+      onSubmit={(ev) => {
+        ev.preventDefault();
+        localStorage.setItem(TOKEN_KEY, draft.trim());
+        props.setToken(draft.trim());
+      }}
+    >
+      <label className="small">
+        Paste your admin token (run <code>agent-guard token</code> in your own terminal, or open{" "}
+        <code>{props.tokenFile ?? "~/.agent-guard/admin-token"}</code>). The AI is blocked from reading it.
+      </label>
+      <input type="password" value={draft} onChange={(ev) => setDraft(ev.target.value)} placeholder="admin token" />
+      <button className="btn btn-small" type="submit" disabled={!draft.trim()}>
+        Save
+      </button>
+    </form>
+  );
+}
+
+function Lockdown(props: {
+  sessionId: string;
+  flag: GuardEvent;
+  token: string;
+  setToken: (t: string) => void;
+  tokenFile?: string;
+}) {
+  const [msg, setMsg] = useState<string | null>(null);
+  const release = async () => {
+    try {
+      await api.release(props.sessionId, props.token);
+      setMsg("Released. Network requests follow the normal rules again.");
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : String(err));
+    }
+  };
+  return (
+    <div className="lockdown" role="alert">
+      <div className="lockdown-head">
+        <strong>⚠ Lockdown: a prompt injection was detected</strong>
+        <span className="small">
+          in the output of <strong>{props.flag.tool}</strong> ({props.flag.summary}) at {clock(props.flag.ts)}
+        </span>
+      </div>
+      <p className="small">
+        The ML detector scored it {props.flag.score?.toFixed(2)}. Until you release the session, every network
+        request the AI makes waits for your approval (rule SEND-6), so injected instructions can't quietly send
+        data out. The AI was told not to follow the instructions.
+      </p>
+      <div className="lockdown-actions">
+        <button className="btn btn-small" disabled={!props.token} onClick={release}>
+          It was a false alarm: release the session
+        </button>
+        {msg && <span className="small">{msg}</span>}
+      </div>
+      {!props.token && <TokenForm setToken={props.setToken} tokenFile={props.tokenFile} />}
+    </div>
+  );
+}
+
 function PendingApprovals(props: {
   pending: Approval[];
   token: string;
   setToken: (t: string) => void;
   tokenFile?: string;
 }) {
-  const [draft, setDraft] = useState(props.token);
   const [msg, setMsg] = useState<string | null>(null);
   const decide = async (a: Approval, approve: boolean) => {
     try {
@@ -212,25 +297,7 @@ function PendingApprovals(props: {
         <h2>⏸ The AI is waiting for your approval</h2>
         {msg && <span className="small">{msg}</span>}
       </div>
-      {!props.token && (
-        <form
-          className="live-token"
-          onSubmit={(ev) => {
-            ev.preventDefault();
-            localStorage.setItem(TOKEN_KEY, draft.trim());
-            props.setToken(draft.trim());
-          }}
-        >
-          <label className="small">
-            Paste your admin token (run <code>agent-guard token</code> in your own terminal, or open{" "}
-            <code>{props.tokenFile ?? "~/.agent-guard/admin-token"}</code>). The AI is blocked from reading it.
-          </label>
-          <input type="password" value={draft} onChange={(ev) => setDraft(ev.target.value)} placeholder="admin token" />
-          <button className="btn btn-small" type="submit" disabled={!draft.trim()}>
-            Save
-          </button>
-        </form>
-      )}
+      {!props.token && <TokenForm setToken={props.setToken} tokenFile={props.tokenFile} />}
       {props.pending.map((a) => (
         <div key={a.approval_id} className="live-approval">
           <div className="ev-main">
