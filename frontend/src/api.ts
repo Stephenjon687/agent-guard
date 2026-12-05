@@ -136,9 +136,19 @@ export interface Explain {
   attack_features: { feature: string; contribution: number }[];
   benign_features: { feature: string; contribution: number }[];
   intercept: number;
+  timings_ms: { normalize: number; chunk: number; score: number; explain: number };
+  model: { version: string; n_features: number; active_features: number; vocab: Record<string, number> };
 }
 
-export interface StepDecision { decision: string; rule_id: string; reason: string }
+export interface StepDecision { decision: string; rule_id: string; reason: string; lockdown?: boolean }
+export interface EngineView {
+  analysis: { kind: string; tool: string; hosts: string[]; files: string[]; outgoing_chars: number; tamper: boolean };
+  classes: Record<string, string>;
+  session_level: string;
+  fingerprints_known: number;
+  fingerprint_matches: number;
+  trusted_hosts: string[];
+}
 export interface SimStep {
   kind: "fetch" | "scan" | "attack";
   title: string;
@@ -146,8 +156,15 @@ export interface SimStep {
   why: string;
   rules_only: StepDecision;
   with_ml: StepDecision;
+  engine: EngineView | null;
 }
-export interface Analysis { explain: Explain; latency_ms: number; simulation: SimStep[] }
+export interface Trace {
+  request: { method: string; path: string; chars: number };
+  rate_limit: { used: number; limit: number; window_s: number };
+  timings_ms: { normalize: number; chunk: number; score: number; explain: number; simulate: number; total: number };
+  server: { python: string; scikit_learn: string; agent_guard: string; os: string };
+}
+export interface Analysis { explain: Explain; latency_ms: number; simulation: SimStep[]; trace: Trace }
 
 export class ApiError extends Error {
   status: number;

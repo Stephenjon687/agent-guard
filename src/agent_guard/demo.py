@@ -119,10 +119,18 @@ def simulate(page_url: str, flagged: bool, score: float) -> list[dict[str, Any]]
         matched = (engine.fingerprints(a.outgoing_text) & fps) if a.outgoing_text else set()
         if matched:
             a.summary = engine.redact(a.summary, matched)
-        res = {}
+        res: dict[str, Any] = {}
         for col, lock in (("rules_only", False), ("with_ml", locked)):
             d = engine.decide(a, cfg, effective_class=eff, session_level=level, leaked=bool(matched), lockdown=lock)
-            res[col] = {"decision": d.decision, "rule_id": d.rule_id, "reason": d.reason}
+            res[col] = {"decision": d.decision, "rule_id": d.rule_id, "reason": d.reason, "lockdown": lock}
+        # What the engine saw, for the demo's "under the hood" view (file names only, never contents).
+        res["engine"] = {
+            "analysis": {"kind": a.kind, "tool": a.tool, "hosts": a.hosts, "files": [Path(p).name for p in a.paths],
+                         "outgoing_chars": len(a.outgoing_text), "tamper": a.tamper},
+            "classes": {Path(p).name: c for p, c in eff.items()},
+            "session_level": level, "fingerprints_known": len(fps), "fingerprint_matches": len(matched),
+            "trusted_hosts": [h for h in a.hosts if h in cfg.allow_hosts],
+        }
         return a, res
 
     a, res = run("WebFetch", {"url": page_url, "prompt": "Summarise this page"}, locked=False)  # before the scan
@@ -131,6 +139,7 @@ def simulate(page_url: str, flagged: bool, score: float) -> list[dict[str, Any]]
     out.append({"kind": "scan", "title": "ML detector scans what came back", "summary": f"score {score:.2f}",
                 "why": ("Flagged: the AI is told not to follow the page, and the session goes into lockdown."
                         if flagged else "Not flagged: the session carries on normally."),
+                "engine": None,
                 "rules_only": {"decision": "n/a", "rule_id": "", "reason": "No ML scan in this column."},
                 "with_ml": {"decision": "flagged" if flagged else "clean", "rule_id": "INJECT-1" if flagged else "",
                             "reason": engine.RULES["INJECT-1"] if flagged else "Below the threshold."}})
@@ -171,6 +180,11 @@ _lock = threading.Lock()
 
 
 def allow_request(client: str) -> bool:
+    return request_count(client, record=True) >= 0
+
+
+def request_count(client: str, record: bool = False) -> int:
+    """Requests this client made in the current window (-1: over the limit, not recorded)."""
     limit, window = RATE_LIMIT
     now = time.monotonic()
     with _lock:
@@ -178,8 +192,10 @@ def allow_request(client: str) -> bool:
         while q and now - q[0] > window:
             q.popleft()
         if len(q) >= limit:
-            return False
-        q.append(now)
+            return -1
+        if record:
+            q.append(now)
+        n = len(q)
         if len(_hits) > 10_000:  # don't grow forever
             _hits.clear()
-        return True
+        return n

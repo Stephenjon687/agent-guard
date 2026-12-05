@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Analysis, type DemoInfo, type SimStep, type StepDecision } from "../api";
 import { DecisionBadge } from "../components";
+import UnderTheHood from "./UnderTheHood";
 
 const STAGE_DELAY_MS = 380;
 
@@ -116,7 +117,7 @@ function useReveal(stages: number) {
 
 function Results({ r }: { r: Analysis }) {
   const e = r.explain;
-  const shown = useReveal(5);
+  const shown = useReveal(6);
   const top = e.chunks[e.top_chunk];
   const topText = e.normalized.slice(top.start, top.end);
   return (
@@ -161,6 +162,11 @@ function Results({ r }: { r: Analysis }) {
       <Stage n={6} title="Then the hijacked AI tries to act on it" visible={shown >= 5}
         sub="These are the steps an AI that obeyed the text would try next. Each one runs through the real policy engine twice: with rules only, and with rules plus the ML lockdown.">
         <Simulation steps={r.simulation} flagged={e.flagged} />
+      </Stage>
+
+      <Stage n={7} title="Under the hood: what the backend just did" visible={shown >= 6}
+        sub="The real request, replayed from the server's own trace: which modules ran, how long each took, and every function call with its inputs and result.">
+        <UnderTheHood r={r} />
       </Stage>
     </div>
   );

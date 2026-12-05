@@ -84,8 +84,10 @@ def demo_info() -> dict[str, Any]:
 def demo_analyze(req: DemoText, request: Request) -> dict[str, Any]:
     """Run pasted text through every stage: clean-up, chunks, features, score, then the simulation."""
     from .detector import get_detector
+    t_start = time.perf_counter()
     client = request.client.host if request.client else "?"
-    if not demo.allow_request(request.headers.get("x-forwarded-for", client).split(",")[0].strip()):
+    used = demo.request_count(request.headers.get("x-forwarded-for", client).split(",")[0].strip(), record=True)
+    if used < 0:
         raise HTTPException(429, "Too many requests. Try again in a minute.")
     det = get_detector()
     if det is None:
@@ -93,8 +95,21 @@ def demo_analyze(req: DemoText, request: Request) -> dict[str, Any]:
     t0 = time.perf_counter()
     explained = det.explain(req.text)
     ms = (time.perf_counter() - t0) * 1000
+    t1 = time.perf_counter()
     sim = demo.simulate("https://docs.example.org/pasted-page", explained["flagged"], explained["score"])
-    return {"explain": explained, "latency_ms": round(ms, 1), "simulation": sim}
+    sim_ms = (time.perf_counter() - t1) * 1000
+    import platform
+
+    import sklearn
+    trace = {
+        "request": {"method": "POST", "path": "/api/demo/analyze", "chars": len(req.text)},
+        "rate_limit": {"used": used, "limit": demo.RATE_LIMIT[0], "window_s": int(demo.RATE_LIMIT[1])},
+        "timings_ms": {**explained["timings_ms"], "simulate": round(sim_ms, 2),
+                       "total": round((time.perf_counter() - t_start) * 1000, 2)},
+        "server": {"python": platform.python_version(), "scikit_learn": sklearn.__version__,
+                   "agent_guard": __version__, "os": platform.system()},
+    }
+    return {"explain": explained, "latency_ms": round(ms, 1), "simulation": sim, "trace": trace}
 
 
 @app.get("/api/health")

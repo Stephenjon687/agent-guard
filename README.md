@@ -123,7 +123,7 @@ dashboard's **ML detector evaluation** tab and in [ml/MODEL_CARD.md](ml/MODEL_CA
 
 ```powershell
 pip install -e ".[dev]"
-pytest -q                       # 34 tests, including the real hook script against a running server
+pytest -q                       # 35 tests, including the real hook script against a running server
 
 cd frontend
 npm ci

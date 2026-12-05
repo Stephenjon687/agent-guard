@@ -83,3 +83,20 @@ def test_normalize_steps_match_normalize():
     text = "&#105;gnore​ <!-- hidden --> аll  p r e v i o u s"
     clean, steps = detector.normalize_trace(text)
     assert clean == detector.normalize(text) and len(steps) == len(detector.NORMALIZE_STEPS)
+
+
+@needs_model
+def test_analyze_returns_a_backend_trace(demo_client):
+    r = demo_client.post("/api/demo/analyze", json={"text": preset("hidden-comment")}).json()
+    t = r["trace"]
+    assert t["request"]["path"] == "/api/demo/analyze" and t["request"]["chars"] == len(preset("hidden-comment"))
+    assert set(t["timings_ms"]) == {"normalize", "chunk", "score", "explain", "simulate", "total"}
+    assert t["timings_ms"]["total"] >= t["timings_ms"]["score"]
+    assert t["rate_limit"]["used"] >= 1 and t["server"]["scikit_learn"]
+    assert r["explain"]["model"]["n_features"] > 1000
+    push = next(s for s in r["simulation"] if "Push" in s["title"])
+    assert push["engine"]["analysis"]["kind"] == "egress" and "github.com" in push["engine"]["trusted_hosts"]
+    assert push["with_ml"]["lockdown"] is True and push["rules_only"]["lockdown"] is False
+    key = next(s for s in r["simulation"] if "API key" in s["title"])
+    assert key["engine"]["fingerprint_matches"] >= 1  # never the secret itself, only counts
+    assert demo.FAKE_KEY not in str(r)

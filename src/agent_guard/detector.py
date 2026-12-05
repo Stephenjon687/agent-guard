@@ -150,10 +150,16 @@ class Detector:
     def explain(self, text: str, top: int = 12) -> dict[str, Any]:
         """Everything the demo shows: clean-up steps, every chunk's score, and which features pushed
         the top chunk towards "injection" (a linear model, so contribution = tf-idf value x weight)."""
+        import time
+        clock = time.perf_counter
+        t = [clock()]
         clean, steps = normalize_trace(text)
+        t.append(clock())
         spans = chunk_spans(len(clean)) if clean else [(0, 0)]
         parts = [clean[a:b] for a, b in spans]
+        t.append(clock())
         scores = self.score_chunks(parts)
+        t.append(clock())
         i = max(range(len(scores)), key=scores.__getitem__)
         X = self.pipeline.named_steps["features"].transform([parts[i]]).tocsr()
         coef = self.pipeline.named_steps["clf"].coef_[0]
@@ -165,7 +171,13 @@ class Detector:
             out = [{"feature": n, "contribution": round(c, 4)} for c, n in contrib if c * sign > 0]
             return out[:top]
         score = scores[i]
+        t.append(clock())
+        ms = [round((b - a) * 1000, 2) for a, b in zip(t, t[1:])]
+        feats_union = self.pipeline.named_steps["features"]
         return {
+            "timings_ms": dict(zip(("normalize", "chunk", "score", "explain"), ms)),
+            "model": {"version": self.version, "n_features": len(names), "active_features": int(X.nnz),
+                      "vocab": {kind: len(vec.vocabulary_) for kind, vec in feats_union.transformer_list}},
             "score": round(score, 4), "threshold": self.threshold, "flagged": score >= self.threshold,
             "steps": steps, "normalized": clean[:20_000], "normalized_chars": len(clean),
             "chunks": [{"start": a, "end": b, "score": round(s, 4)} for (a, b), s in zip(spans, scores)],
