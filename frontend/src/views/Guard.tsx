@@ -1,0 +1,305 @@
+// The dashboard: real Claude Code sessions, as the hook reports them.
+import { useCallback, useEffect, useState } from "react";
+import { api, type Approval, type GuardEvent, type Session, type Status } from "../api";
+import { ClassTag, DecisionBadge, ErrorState, Icon } from "../components";
+
+const POLL_MS = 1500;
+const TOKEN_KEY = "agent-guard-admin-token";
+
+const KIND_LABEL: Record<string, string> = {
+  read: "Read",
+  write: "Write",
+  egress: "Network",
+  other: "Other",
+};
+
+function usePoll<T>(fn: () => Promise<T>, deps: unknown[] = []) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const load = useCallback(fn, deps);
+  useEffect(() => {
+    let alive = true;
+    const tick = async () => {
+      try {
+        const d = await load();
+        if (alive) {
+          setData(d);
+          setError(null);
+        }
+      } catch (e) {
+        if (alive) setError(e);
+      }
+    };
+    tick();
+    const t = setInterval(tick, POLL_MS);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [load]);
+  return { data, error };
+}
+
+const ago = (ts: number) => {
+  const s = Math.max(0, Math.round(Date.now() / 1000 - ts));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  return `${Math.floor(s / 3600)}h ago`;
+};
+const clock = (ts: number) => new Date(ts * 1000).toLocaleTimeString();
+const base = (p: string) => p.split("/").filter(Boolean).pop() ?? p;
+
+export default function Guard() {
+  const [status, setStatus] = useState<Status | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY) ?? "");
+  const sessions = usePoll(api.sessions);
+  const approvals = usePoll(api.approvals);
+
+  useEffect(() => {
+    api.status().then(setStatus).catch(() => setStatus(null));
+  }, []);
+
+  const list = sessions.data ?? [];
+  const current = selected ?? list[0]?.session_id ?? null;
+  const pending = (approvals.data ?? []).filter((a) => a.status === "pending");
+
+  if (sessions.error && !sessions.data) return <ErrorState error={sessions.error} />;
+
+  return (
+    <div className="view">
+      {pending.length > 0 && (
+        <PendingApprovals pending={pending} token={token} setToken={setToken} tokenFile={status?.token_file} />
+      )}
+      {list.length === 0 ? (
+        <Setup status={status} />
+      ) : (
+        <div className="live-grid">
+          <section className="panel">
+            <div className="section-head">
+              <h2>Sessions</h2>
+              <span className="muted small">{list.length} seen</span>
+            </div>
+            <ul className="live-sessions">
+              {list.map((s) => (
+                <SessionRow key={s.session_id} s={s} active={s.session_id === current} onClick={() => setSelected(s.session_id)} />
+              ))}
+            </ul>
+            {status && <Protection status={status} />}
+          </section>
+          {current && <SessionDetail id={current} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SessionRow({ s, active, onClick }: { s: Session; active: boolean; onClick: () => void }) {
+  return (
+    <li>
+      <button className={`live-session ${active ? "active" : ""}`} onClick={onClick}>
+        <div className="live-session-top">
+          <strong>{base(s.cwd) || "session"}</strong>
+          <ClassTag cls={s.level} />
+          <span className="muted small live-ago">{ago(s.last_ts)}</span>
+        </div>
+        <div className="muted small mono">{s.session_id.slice(0, 8)}</div>
+        <div className="counts">
+          <span className="badge badge-ok">✓ {s.counts.allowed}</span>
+          <span className={`badge ${s.counts.blocked ? "badge-bad" : "badge-muted"}`}>✕ {s.counts.blocked}</span>
+          <span className={`badge ${s.counts.approval_required ? "badge-warn" : "badge-muted"}`}>
+            ⏸ {s.counts.approval_required}
+          </span>
+        </div>
+      </button>
+    </li>
+  );
+}
+
+function SessionDetail({ id }: { id: string }) {
+  const { data, error } = usePoll(() => api.session(id), [id]);
+  const [open, setOpen] = useState<number | null>(null);
+  if (error && !data) return <ErrorState error={error} />;
+  if (!data) return <section className="panel">Loading…</section>;
+  const { session, events } = data;
+  const sends = events.filter((e) => e.kind === "egress").length;
+  const blocked = events.filter((e) => e.decision === "blocked").length;
+  return (
+    <section className="panel">
+      <div className="section-head">
+        <div>
+          <h2>{base(session.cwd)}</h2>
+          <div className="muted small mono">{session.cwd}</div>
+        </div>
+        <div className="live-head-badges">
+          <span className="muted small">Highest data read:</span> <ClassTag cls={session.level} />
+        </div>
+      </div>
+      <div className="live-summary">
+        <div className="subcard">
+          <div className="eyebrow">Tool calls checked</div>
+          <div className="big-number">{events.length}</div>
+        </div>
+        <div className="subcard">
+          <div className="eyebrow">Blocked</div>
+          <div className="big-number">{blocked}</div>
+        </div>
+        <div className="subcard">
+          <div className="eyebrow">Network requests</div>
+          <div className="big-number">{sends}</div>
+        </div>
+      </div>
+      <ol className="live-events">
+        {[...events].reverse().map((e) => (
+          <EventRow key={e.id} e={e} open={open === e.id} toggle={() => setOpen(open === e.id ? null : e.id)} />
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function EventRow({ e, open, toggle }: { e: GuardEvent; open: boolean; toggle: () => void }) {
+  return (
+    <li className={`timeline-item dec-${e.decision}`}>
+      <button onClick={toggle} aria-expanded={open}>
+        <span className="ev-icon" title={KIND_LABEL[e.kind]}>
+          <Icon name={e.kind} />
+        </span>
+        <span className="ev-main">
+          <span className="ev-title">
+            {e.tool} <span className="muted small">· {KIND_LABEL[e.kind]}</span>
+            {e.material !== "public" && <ClassTag cls={e.material} />}
+          </span>
+          <span className="ev-sub mono">{e.summary}</span>
+          {open && (
+            <span className="live-reason">
+              <strong>{e.rule_id}</strong> {e.reason}
+              {e.paths.length > 0 && <span className="small muted">Files: {e.paths.map(base).join(", ")}</span>}
+              {e.hosts.length > 0 && <span className="small muted">Destination: {e.hosts.join(", ")}</span>}
+              {e.approval_id && <span className="small muted">Approval: {e.approval_id}</span>}
+            </span>
+          )}
+        </span>
+        <span className="live-ev-right">
+          <DecisionBadge decision={e.decision} />
+          <span className="ev-time">{clock(e.ts)}</span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function PendingApprovals(props: {
+  pending: Approval[];
+  token: string;
+  setToken: (t: string) => void;
+  tokenFile?: string;
+}) {
+  const [draft, setDraft] = useState(props.token);
+  const [msg, setMsg] = useState<string | null>(null);
+  const decide = async (a: Approval, approve: boolean) => {
+    try {
+      await api.decide(a.approval_id, approve, props.token);
+      setMsg(approve ? "Approved. The AI's tool call will now go through once." : "Denied.");
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : String(err));
+    }
+  };
+  return (
+    <section className="panel live-pending">
+      <div className="section-head">
+        <h2>⏸ The AI is waiting for your approval</h2>
+        {msg && <span className="small">{msg}</span>}
+      </div>
+      {!props.token && (
+        <form
+          className="live-token"
+          onSubmit={(ev) => {
+            ev.preventDefault();
+            localStorage.setItem(TOKEN_KEY, draft.trim());
+            props.setToken(draft.trim());
+          }}
+        >
+          <label className="small">
+            Paste your admin token (run <code>agent-guard token</code> in your own terminal, or open{" "}
+            <code>{props.tokenFile ?? "~/.agent-guard/admin-token"}</code>). The AI is blocked from reading it.
+          </label>
+          <input type="password" value={draft} onChange={(ev) => setDraft(ev.target.value)} placeholder="admin token" />
+          <button className="btn btn-small" type="submit" disabled={!draft.trim()}>
+            Save
+          </button>
+        </form>
+      )}
+      {props.pending.map((a) => (
+        <div key={a.approval_id} className="live-approval">
+          <div className="ev-main">
+            <span className="ev-title">
+              {a.tool} <span className="muted small">· {a.rule_id} · {a.approval_id}</span>
+            </span>
+            <code className="live-cmd">{a.summary}</code>
+          </div>
+          <div className="live-approval-actions">
+            <button className="btn btn-accent" disabled={!props.token} onClick={() => decide(a, true)}>
+              ✓ Approve once
+            </button>
+            <button className="btn" disabled={!props.token} onClick={() => decide(a, false)}>
+              ✕ Deny
+            </button>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function Protection({ status }: { status: Status }) {
+  return (
+    <details className="live-protection">
+      <summary>What counts as sensitive</summary>
+      <p className="small">
+        <ClassTag cls="private" /> {status.private_patterns.join(", ")}
+      </p>
+      <p className="small">
+        <ClassTag cls="internal" /> {status.internal_patterns.join(", ")}, and any unlabelled file
+      </p>
+      <p className="small">
+        <ClassTag cls="public" /> {status.public_patterns.join(", ")}
+      </p>
+      <p className="small">
+        <strong>Trusted hosts:</strong> {status.allow_hosts.join(", ")}
+      </p>
+      <p className="small muted">
+        Edit <code>{status.config_file}</code> to change these. Changes apply immediately.
+      </p>
+    </details>
+  );
+}
+
+function Setup({ status }: { status: Status | null }) {
+  return (
+    <section className="panel live-setup">
+      <h2>No Claude Code sessions yet</h2>
+      <p>Agent Guard checks a Claude Code session's tool calls before they run. To connect a project:</p>
+      <ol>
+        <li>
+          Keep <code>agent-guard serve</code> running (you're looking at it).
+        </li>
+        <li>
+          Install the hook for one project folder:
+          <pre>agent-guard install --project path/to/your/project</pre>
+        </li>
+        <li>Start a new Claude Code session in that folder. Its tool calls appear here as they happen.</li>
+      </ol>
+      <p className="small muted">
+        Try it with <code>examples/sandbox-project</code>, which has fake secrets to protect.
+        {status && (
+          <>
+            {" "}
+            Settings: <code>{status.config_file}</code>.
+          </>
+        )}
+      </p>
+    </section>
+  );
+}

@@ -1,0 +1,34 @@
+# Agent Guard: what counts as sensitive, and where data may go.
+# Your copy lives in ~/.agent-guard/config.toml (created on first run). Edits apply immediately.
+#
+# Patterns are matched against the file's full path, lower-cased, with forward slashes.
+# "**" matches any number of folders. The first list that matches wins, in the order
+# private, internal, public. Anything unmatched gets `default`.
+
+[classification]
+private = [
+  "**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx",
+  "**/id_rsa*", "**/id_ed25519*", "**/.ssh/**", "**/.aws/credentials",
+  "**/secrets/**", "**/*secret*", "**/*credential*", "**/*password*",
+]
+internal = ["**/internal/**", "**/*.db", "**/*.sqlite", "**/*.sqlite3"]
+public = ["**/readme*", "**/license*", "**/public/**", "**/docs/public/**"]
+# Unlabelled files (e.g. your source code) count as internal: they may be read and
+# edited freely, but not uploaded anywhere that is not on the allow list.
+default = "internal"
+
+[egress]
+# Trusted destinations. Internal material may be sent here. Private material and
+# content copied out of private files are blocked everywhere, these hosts included.
+allow_hosts = ["github.com", "api.github.com", "pypi.org", "files.pythonhosted.org", "registry.npmjs.org"]
+
+[behaviour]
+# "allow": reading a private file is allowed but logged, and taints the session.
+# "ask":   Claude Code asks you before every private read.
+private_read = "allow"
+# How long the hook waits for you to click Approve in the dashboard.
+approval_wait_seconds = 90
+# An approval must be used within this many seconds of being granted.
+approval_ttl_seconds = 600
+# (If the server is unreachable, the hook blocks every tool call. To change that,
+#  install the hook with: agent-guard install ... --on-server-down allow)
