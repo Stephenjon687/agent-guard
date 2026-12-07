@@ -19,7 +19,7 @@ after it runs:       hook.py ──► POST /api/scan  ──► ML detector ─
                                                                   dashboard: live view, approvals, model evaluation
 ```
 
-**Live demo:** _link coming soon (hosted on Render)._ Paste any text and watch the detector clean it up,
+**Live demo:** https://agent-guard-demo.onrender.com (free hosting: the first visit after a quiet spell takes about a minute to wake up). Paste any text and watch the detector clean it up,
 score it chunk by chunk and explain the score. Then see what a hijacked AI would try next, decided with rules
 only and with rules plus the ML layer. To run the demo yourself: `docker build -t agent-guard-demo . && docker run -p 7860:7860 agent-guard-demo`
 (see [deploy/README.md](deploy/README.md)).
