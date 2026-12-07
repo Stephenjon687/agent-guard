@@ -11,4 +11,4 @@ services:
       - key: AGENT_GUARD_DEMO
         value: "1"
       - key: AGENT_GUARD_REPO_URL
-        sync: false  # set to your GitHub repo URL in the Render dashboard
+        value: https://github.com/Stephenjon687/agent-guard  # set to your GitHub repo URL in the Render dashboard
