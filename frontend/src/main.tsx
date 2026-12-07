@@ -3,14 +3,15 @@ import { createRoot } from "react-dom/client";
 import { api, type DemoInfo } from "./api";
 import Evaluation from "./views/Evaluation";
 import Guard from "./views/Guard";
+import Install from "./views/Install";
 import Playground from "./views/Playground";
 import "./styles.css";
 
-type Tab = "try" | "live" | "model";
+type Tab = "try" | "live" | "model" | "install";
 
 function tabs(demo: boolean): Partial<Record<Tab, string>> {
   return demo
-    ? { try: "Try it", live: "Recorded attack", model: "Model evaluation" }
+    ? { try: "Try it", live: "Recorded attack", model: "Model evaluation", install: "Install" }
     : { live: "Live sessions", model: "ML detector evaluation" };
 }
 
@@ -88,6 +89,8 @@ function App() {
       <main>
         {!ready ? null : tab === "try" && demo ? (
           <Playground info={demo} />
+        ) : tab === "install" ? (
+          <Install repoUrl={demo?.repo_url} />
         ) : tab === "model" ? (
           <Evaluation />
         ) : (
