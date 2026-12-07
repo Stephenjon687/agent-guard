@@ -163,7 +163,7 @@ SCRIPT_NET = re.compile(r"requests\.(?:post|put|patch|get)|urllib\.request|http\
                         r"|net\.webclient|uploadfile|uploadstring", re.I)
 URL_RE = re.compile(r"\bhttps?://[^\s'\"`<>|;]+", re.I)
 SCP_RE = re.compile(r"(?:^|\s)[\w.-]+@([\w.-]+):")
-GUARD_TAMPER = re.compile(r"/api/(?:approvals|sessions)/[^\s'\"]*/(?:approve|deny|release)|admin[-_]token|x-admin-token|\.agent-guard|\bagent-guard\s+(?:token|uninstall)\b"
+GUARD_TAMPER = re.compile(r"/api/(?:approvals|sessions)/[^\s'\"]*/(?:approve|deny|release)|admin[-_]token|x-admin-token|\.agent-guard|\bagent-guard\s+(?:token|uninstall|start)\b"
                           r"|agent_guard[./\\]|\b(?:pip|pipx|uv)\b[^;&|\n]*\buninstall\b[^;&|\n]*\bagent[-_]guard\b",
                           re.I)
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}

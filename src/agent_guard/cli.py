@@ -1,5 +1,6 @@
 """The `agent-guard` command.
 
+  agent-guard start                         one step: connect Claude Code, open the dashboard, start guarding
   agent-guard serve                         start the server and dashboard (http://127.0.0.1:8765)
   agent-guard install --project PATH        add the hook for Claude Code sessions in one folder
   agent-guard install --user                add the hook for every Claude Code session
@@ -61,12 +62,49 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_install(args: argparse.Namespace) -> int:
+def _install(path: Path, url: str, on_server_down: str = "block", wait: int = 90) -> None:
     py = Path(sys.executable).as_posix()
     # The hook is run by file path: it only uses the standard library, so it starts fast.
-    command = f'"{py}" "{HOOK.as_posix()}" --url {args.url} --on-server-down {args.on_server_down}'
+    command = f'"{py}" "{HOOK.as_posix()}" --url {url} --on-server-down {on_server_down}'
+    write_hook(path, command, timeout=wait + 30)
+
+
+def is_installed(path: Path) -> bool:
+    return path.exists() and MARKER in path.read_text(encoding="utf-8")
+
+
+def cmd_start(args: argparse.Namespace) -> int:
+    """Everything a new user needs, in one command."""
+    import webbrowser
+
+    from . import service
     path = _settings_path(args)
-    write_hook(path, command, timeout=args.wait + 30)
+    url = f"http://127.0.0.1:{args.port}"
+    if not is_installed(path):
+        _install(path, url)
+    service.init()
+    where = "every Claude Code session" if args.user else f"Claude Code sessions in {args.project}"
+    print(f"""
+  Agent Guard is on.
+
+  Protecting:  {where}  (start a new Claude Code session to pick it up)
+  Dashboard:   {url}
+  Admin token: {service.admin_token()}
+               (paste it into the dashboard to approve or deny requests; never give it to the AI)
+
+  Keep this window open while you use Claude Code: while it's closed, Claude Code's tool calls are blocked.
+  To remove Agent Guard: agent-guard uninstall {"--user" if args.user else f'--project "{args.project}"'}
+""", flush=True)
+    if not args.no_browser:
+        webbrowser.open(url)
+    import uvicorn
+    uvicorn.run("agent_guard.app:app", host="127.0.0.1", port=args.port, log_level="warning")
+    return 0
+
+
+def cmd_install(args: argparse.Namespace) -> int:
+    path = _settings_path(args)
+    _install(path, args.url, args.on_server_down, args.wait)
     print(f"Installed the Agent Guard hook in {path}")
     print("Start a new Claude Code session there for it to take effect, and keep `agent-guard serve` running.")
     return 0
@@ -94,6 +132,12 @@ def main(argv: list[str] | None = None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
+    st = sub.add_parser("start", help="connect Claude Code, open the dashboard and start guarding (one step)")
+    st.add_argument("--project", help="only protect Claude Code sessions in this folder (default: all sessions)")
+    st.add_argument("--port", type=int, default=DEFAULT_PORT)
+    st.add_argument("--no-browser", action="store_true", help="don't open the dashboard")
+    st.set_defaults(func=cmd_start, user=False)
+
     s = sub.add_parser("serve", help="start the server and dashboard")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=DEFAULT_PORT)
@@ -114,6 +158,8 @@ def main(argv: list[str] | None = None) -> int:
     t.set_defaults(func=cmd_token)
 
     args = ap.parse_args(argv)
+    if args.cmd == "start":
+        args.user = not args.project
     return args.func(args)
 
 

@@ -218,7 +218,21 @@ def test_installer_adds_hook_once_keeps_other_settings_and_uninstalls(tmp_path):
     assert "PostToolUse" not in json.loads(settings.read_text())["hooks"]
 
 
+def test_start_installs_once_then_serves(tmp_path, monkeypatch):
+    from agent_guard import cli
+    import uvicorn
+    ran = []
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: ran.append(k["port"]))
+    for _ in range(2):
+        cli.main(["start", "--project", str(tmp_path), "--no-browser", "--port", "8799"])
+    s = json.loads((tmp_path / ".claude" / "settings.json").read_text())
+    cmds = [h["command"] for e in s["hooks"]["PreToolUse"] for h in e["hooks"]]
+    assert len(cmds) == 1 and "--url http://127.0.0.1:8799" in cmds[0]
+    assert ran == [8799, 8799]
+
+
 def test_ai_cannot_print_the_token_or_uninstall_the_guard(guarded):
     assert guarded("Bash", bash("agent-guard token"))["rule_id"] == "TAMPER-1"
+    assert guarded("Bash", bash("agent-guard start --no-browser"))["rule_id"] == "TAMPER-1"  # it prints the token
     assert guarded("Bash", bash("pip uninstall -y agent-guard"))["rule_id"] == "TAMPER-1"
     assert guarded("Bash", bash("agent-guard serve --port 9000"))["rule_id"] == "OTHER-1"

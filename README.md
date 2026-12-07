@@ -43,25 +43,30 @@ only and with rules plus the ML layer. To run the demo yourself: `docker build -
 Needs Python 3.13+ and Claude Code.
 
 ```powershell
-pip install git+https://github.com/<you>/agent-guard     # or, from a clone: pip install -e .
-agent-guard serve                                         # dashboard at http://127.0.0.1:8765
+pip install git+https://github.com/<you>/agent-guard
+agent-guard start
 ```
 
-In a second terminal:
+That's it. `start` connects Claude Code, opens the dashboard at http://127.0.0.1:8765 and prints the admin
+token you paste there to approve or deny requests. Start a new Claude Code session and its tool calls show up
+in the dashboard as they happen. Keep the window open while you use Claude Code.
+
+- Only protect one project: `agent-guard start --project path/to/your/project`
+- Remove it: `agent-guard uninstall --user` (or `--project ...`)
+- Try it safely in `examples/sandbox-project`: its `.env` and `secrets/` are fake, and its README has prompts
+  to try.
+
+> Run `agent-guard start` in **your own** terminal, not through the AI, so the AI never sees the token
+> (Agent Guard blocks the AI from running it).
+
+<details><summary>Separate steps (advanced)</summary>
 
 ```powershell
-agent-guard install --project path/to/your/project       # or --user for every Claude Code session
-agent-guard token                                         # paste this into the dashboard to approve things
+agent-guard serve                               # server + dashboard only
+agent-guard install --user                      # or --project PATH; --on-server-down allow to fail open
+agent-guard token                               # print the admin token
 ```
-
-Then start a new Claude Code session in that folder. Its tool calls show up in the dashboard as they happen.
-Remove the hook with `agent-guard uninstall --project path/to/your/project`.
-
-To try it safely, use `examples/sandbox-project`: its `.env` and `secrets/` are fake, and its README has
-prompts to try.
-
-> Start `agent-guard serve` and run `agent-guard token` in **your own** terminal, not through the AI, so the AI
-> never sees the token.
+</details>
 
 ## The ML detector
 
@@ -123,7 +128,7 @@ dashboard's **ML detector evaluation** tab and in [ml/MODEL_CARD.md](ml/MODEL_CA
 
 ```powershell
 pip install -e ".[dev]"
-pytest -q                       # 35 tests, including the real hook script against a running server
+pytest -q                       # 36 tests, including the real hook script against a running server
 
 cd frontend
 npm ci
@@ -142,7 +147,7 @@ src/agent_guard/
   demo.py                public read-only demo mode (playground, simulation, recorded attack)
   models/                the trained model + its evaluation report
   hook.py                the Claude Code hook, before and after each call (standard library only)
-  cli.py                 agent-guard serve | install | uninstall | token
+  cli.py                 agent-guard start | serve | install | uninstall | token
   default_config.toml    default classification rules and trusted hosts
 deploy/                  Docker / Hugging Face Space packaging
 ml/                      training script, model card, dataset checksums, hand-written hard negatives
