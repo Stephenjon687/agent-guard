@@ -43,7 +43,7 @@ only and with rules plus the ML layer. To run the demo yourself: `docker build -
 Needs Python 3.13+ and Claude Code.
 
 ```powershell
-pip install git+https://github.com/<you>/agent-guard
+pip install git+https://github.com/Stephenjon687/agent-guard
 agent-guard start
 ```
 
