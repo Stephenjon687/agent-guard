@@ -149,7 +149,7 @@ src/agent_guard/
   hook.py                the Claude Code hook, before and after each call (standard library only)
   cli.py                 agent-guard start | serve | install | uninstall | token
   default_config.toml    default classification rules and trusted hosts
-deploy/                  Docker / Hugging Face Space packaging
+deploy/                  how to run the public demo (Docker, Render)
 ml/                      training script, model card, dataset checksums, hand-written hard negatives
 frontend/                React + TypeScript dashboard (Vite)
 examples/sandbox-project fake secrets to practise on

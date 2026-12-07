@@ -1,6 +1,6 @@
 # The public demo (AGENT_GUARD_DEMO=1): "Try it" playground, a recorded attack, and the model evaluation.
-# Read-only: the hook API and approvals are switched off. Built for Hugging Face Spaces (port 7860, user 1000),
-# and runs anywhere Docker does:  docker build -t agent-guard-demo . && docker run -p 7860:7860 agent-guard-demo
+# Read-only: the hook API and approvals are switched off. Hosted on Render (render.yaml);
+# runs anywhere Docker does:  docker build -t agent-guard-demo . && docker run -p 7860:7860 agent-guard-demo
 FROM python:3.13-slim
 
 RUN useradd -m -u 1000 user

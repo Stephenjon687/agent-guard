@@ -1,4 +1,4 @@
-"""Public demo mode (AGENT_GUARD_DEMO=1), used for the hosted version on Hugging Face Spaces.
+"""Public demo mode (AGENT_GUARD_DEMO=1), used for the hosted version on Render.
 
 The real tool protects Claude Code on your own machine. A public website can't do that, so demo mode:
   * turns off every endpoint that changes state (the hook API, approvals, lockdown release),

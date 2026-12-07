@@ -22,7 +22,7 @@ docker run --rm -p 7860:7860 agent-guard-demo        # then open http://localhos
 
 The repo includes a `render.yaml` Blueprint, so Render knows how to build and run the demo.
 
-1. Push the repo to GitHub.
+1. The code is on GitHub: https://github.com/Stephenjon687/agent-guard
 2. Sign up at render.com with **Sign in with GitHub**, and give Render access to the `agent-guard` repo.
 3. Click **New → Blueprint** and pick the repo. Render reads `render.yaml`: a Docker web service on the
    **Free** plan with `AGENT_GUARD_DEMO=1`. When it asks for `AGENT_GUARD_REPO_URL`, enter your GitHub repo
@@ -35,31 +35,3 @@ The repo includes a `render.yaml` Blueprint, so Render knows how to build and ru
 Free plan notes: the service sleeps after 15 minutes without visitors and takes about a minute to wake up, so
 open the link once before you present or send it to someone. The demo keeps no data, so restarts don't lose
 anything.
-
-## Hugging Face Spaces (Docker Spaces now need a paid plan)
-
-The same image runs as a Docker Space: `python deploy/make_space.py` assembles the Space folder.
-1. Go to **New Space**: name it `agent-guard`, set the SDK to
-   **Docker** with a **Blank** template, and make it **Public**.
-2. Clone the empty Space into `dist/hf-space`, fill it, and push:
-
-   ```powershell
-   git clone https://huggingface.co/spaces/<your-username>/agent-guard dist/hf-space
-   python deploy/make_space.py
-   cd dist/hf-space
-   git lfs install
-   git add -A
-   git commit -m "Agent Guard demo"
-   git push
-   ```
-
-   When git asks for a password, use a Hugging Face **access token** with write permission (Settings → Access
-   Tokens), not your account password.
-
-   Without git: run `python deploy/make_space.py`, then in the Space use **Files → Add file → Upload files** and
-   drag in everything inside `dist/hf-space`.
-3. Optional: under the Space's **Settings → Variables**, set `AGENT_GUARD_REPO_URL` to your GitHub repo URL.
-   This shows a "Code on GitHub" button in the header.
-
-The Space builds the Docker image (a few minutes the first time) and serves the app at
-`https://<your-username>-agent-guard.hf.space`. To update it, run `make_space.py` again, then commit and push.
