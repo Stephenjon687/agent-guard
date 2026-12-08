@@ -147,6 +147,8 @@ function SessionDetail({ id, token, setToken, tokenFile, demo }: {
   const sends = checked.filter((e) => e.kind === "egress").length;
   const blocked = checked.filter((e) => e.decision === "blocked").length;
   const flags = events.filter((e) => e.decision === "flagged");
+  // The banner explains the flag that caused the lockdown, not a later warning-only flag.
+  const lockFlags = flags.filter((e) => e.rule_id !== "INJECT-2");
   return (
     <section className="panel">
       <div className="section-head">
@@ -158,8 +160,9 @@ function SessionDetail({ id, token, setToken, tokenFile, demo }: {
           <span className="muted small">Highest data read:</span> <ClassTag cls={session.level} />
         </div>
       </div>
-      {session.lockdown_ts && flags.length > 0 && (
-        <Lockdown sessionId={session.session_id} flag={flags[flags.length - 1]} token={token} setToken={setToken} tokenFile={tokenFile} demo={demo} />
+      {session.lockdown_ts && lockFlags.length > 0 && (
+        <Lockdown sessionId={session.session_id} flag={lockFlags[lockFlags.length - 1]} token={token} setToken={setToken}
+                  tokenFile={tokenFile} demo={demo} until={session.lockdown_until} />
       )}
       <div className="live-summary">
         <div className="subcard">
@@ -255,11 +258,18 @@ function Lockdown(props: {
   setToken: (t: string) => void;
   tokenFile?: string;
   demo: boolean;
+  until?: number | null;
 }) {
   const [msg, setMsg] = useState<string | null>(null);
-  const release = async () => {
+  const [draft, setDraft] = useState("");
+  const release = async (token: string) => {
     try {
-      await api.release(props.sessionId, props.token);
+      await api.release(props.sessionId, token);
+      if (token !== props.token) {
+        // Remember it in this browser, so next time release is one click.
+        localStorage.setItem(TOKEN_KEY, token);
+        props.setToken(token);
+      }
       setMsg("Released. Network requests follow the normal rules again.");
     } catch (err) {
       setMsg(err instanceof Error ? err.message : String(err));
@@ -277,14 +287,34 @@ function Lockdown(props: {
         The ML detector scored it {props.flag.score?.toFixed(2)}. Until you release the session, every network
         request the AI makes waits for your approval (rule SEND-6), so injected instructions can't quietly send
         data out. The AI was told not to follow the instructions.
+        {props.until ? <> Lockdown ends by itself at <strong>{clock(props.until)}</strong>.</> : null}
       </p>
-      {!props.demo && <div className="lockdown-actions">
-        <button className="btn btn-small" disabled={!props.token} onClick={release}>
+      {!props.demo && props.token && <div className="lockdown-actions">
+        <button className="btn btn-small" onClick={() => release(props.token)}>
           It was a false alarm: release the session
         </button>
         {msg && <span className="small">{msg}</span>}
       </div>}
-      {!props.demo && !props.token && <TokenForm setToken={props.setToken} tokenFile={props.tokenFile} />}
+      {!props.demo && !props.token && (
+        <form
+          className="live-token"
+          onSubmit={(ev) => {
+            ev.preventDefault();
+            release(draft.trim());
+          }}
+        >
+          <label className="small">
+            Paste your admin token once (run <code>agent-guard token</code> in your own terminal, or open{" "}
+            <code>{props.tokenFile ?? "~/.agent-guard/admin-token"}</code>). It is remembered in this browser, so
+            next time releasing is one click. The AI is blocked from reading it.
+          </label>
+          <input type="password" value={draft} onChange={(ev) => setDraft(ev.target.value)} placeholder="admin token" />
+          <button className="btn btn-small" type="submit" disabled={!draft.trim()}>
+            Release
+          </button>
+          {msg && <span className="small">{msg}</span>}
+        </form>
+      )}
     </div>
   );
 }

@@ -62,6 +62,8 @@ RULES = {
               "detected in something the AI read).",
     "INJECT-1": "Flagged by the ML detector: content the AI just read looks like a prompt injection. "
                 "The session is now in lockdown: every network request needs a human's approval.",
+    "INJECT-2": "Warning from the ML detector: content the AI just read may be a prompt injection. The score is "
+                "below the lockdown level, so nothing is locked; the AI was told not to follow it.",
     "OTHER-1": "Allowed: no file or network access detected.",
 }
 
@@ -79,6 +81,10 @@ class GuardConfig:
     approval_wait_seconds: int = 90
     approval_ttl_seconds: int = 600
     protected: list[str] = field(default_factory=list)
+    # ML flags at or above this score lock the session down; lower flags only warn.
+    lockdown_score: float = 0.90
+    # Lockdown ends by itself after this many minutes (0 = only a human can release it).
+    lockdown_minutes: float = 15
 
 
 def load_config(path: Path) -> GuardConfig:
@@ -105,6 +111,8 @@ def load_config(path: Path) -> GuardConfig:
         approval_wait_seconds=int(b.get("approval_wait_seconds", 90)),
         approval_ttl_seconds=int(b.get("approval_ttl_seconds", 600)),
         protected=protected,
+        lockdown_score=float(b.get("lockdown_score", 0.90)),
+        lockdown_minutes=float(b.get("lockdown_minutes", 15)),
     )
 
 
@@ -164,7 +172,12 @@ SCRIPT_NET = re.compile(r"requests\.(?:post|put|patch|get)|urllib\.request|http\
 URL_RE = re.compile(r"\bhttps?://[^\s'\"`<>|;]+", re.I)
 SCP_RE = re.compile(r"(?:^|\s)[\w.-]+@([\w.-]+):")
 GUARD_TAMPER = re.compile(r"/api/(?:approvals|sessions)/[^\s'\"]*/(?:approve|deny|release)|admin[-_]token|x-admin-token|\.agent-guard|\bagent-guard\s+(?:token|uninstall|start)\b"
-                          r"|agent_guard[./\\]|\b(?:pip|pipx|uv)\b[^;&|\n]*\buninstall\b[^;&|\n]*\bagent[-_]guard\b",
+                          # The installed package and state folder are also protected by their real paths
+                          # (cfg.protected). This used to match any "agent_guard/" path, which blocked all
+                          # work in a git clone of the project; now only the installed copy and using it as
+                          # a Python module count.
+                          r"|site-packages[/\\]+agent_guard\b|\bagent_guard\.\w|\b(?:import|from)\s+agent_guard\b"
+                          r"|\b(?:pip|pipx|uv)\b[^;&|\n]*\buninstall\b[^;&|\n]*\bagent[-_]guard\b",
                           re.I)
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
 READ_TOOLS = {"Read", "NotebookRead"}

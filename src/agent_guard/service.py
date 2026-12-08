@@ -166,6 +166,7 @@ def check(session_id: str, cwd: str, tool: str, tool_input: dict[str, Any]) -> d
     approval_id = None
     with connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
+        _expire_lockdowns(conn, cfg, ts)
         sess = conn.execute("SELECT level, lockdown_ts FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
         level = sess["level"] if sess else "public"
         lockdown = bool(sess and sess["lockdown_ts"])
@@ -229,33 +230,59 @@ def check(session_id: str, cwd: str, tool: str, tool_input: dict[str, Any]) -> d
 
 # Tools whose output is the AI's own writing, so there is nothing untrusted to scan.
 NO_SCAN_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "TodoWrite", "ExitPlanMode"}
+# Claude desktop app tools that only return the app's own UI state (task list, branch choice, panes).
+# Not the app's session/transcript tools: those can return text other sessions read.
+NO_SCAN_PREFIXES = ("mcp__ccd_turn__", "mcp__ccd_directory__", "mcp__ccd_view__", "mcp__ccd_sidebar__",
+                    "mcp__ccd_window__")
+
+
+def no_scan(tool: str) -> bool:
+    return tool in NO_SCAN_TOOLS or tool.startswith(NO_SCAN_PREFIXES)
+
+
+def _expire_lockdowns(conn: sqlite3.Connection, cfg: engine.GuardConfig, ts: float) -> None:
+    """Lockdown ends by itself after cfg.lockdown_minutes (0 = only a human can release it)."""
+    if cfg.lockdown_minutes > 0:
+        conn.execute("UPDATE sessions SET lockdown_ts = NULL WHERE lockdown_ts IS NOT NULL AND lockdown_ts < ?",
+                     (ts - cfg.lockdown_minutes * 60,))
 
 
 def scan(session_id: str, cwd: str, tool: str, tool_input: dict[str, Any], text: str) -> dict[str, Any]:
-    """Score what a tool returned. If it looks like a prompt injection, log it and lock the session
-    down. Clean results are not stored (they would flood the log)."""
+    """Score what a tool returned. If it looks like a prompt injection, log it. Scores at or above
+    lockdown_score also lock the session down; lower flagged scores are a warning only.
+    Clean results are not stored (they would flood the log)."""
     from .detector import get_detector
     det = get_detector()
-    if det is None or tool in NO_SCAN_TOOLS or not text.strip():
+    if det is None or no_scan(tool) or not text.strip():
         return {"scanned": False, "flagged": False}
     result = det.scan(text)
-    out = {"scanned": True, **result.to_dict()}
+    cfg = config()
+    lock = result.flagged and result.score >= cfg.lockdown_score
+    out = {"scanned": True, **result.to_dict(), "lockdown": lock,
+           "lockdown_minutes": cfg.lockdown_minutes if lock else None}
     if not result.flagged:
         return out
-    a = engine.analyse(tool, tool_input, cwd or ".", config())
+    a = engine.analyse(tool, tool_input, cwd or ".", cfg)
+    rule = "INJECT-1" if lock else "INJECT-2"
     ts = now()
     with connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        conn.execute("INSERT INTO sessions (session_id, cwd, first_ts, last_ts, lockdown_ts, lockdown_score)"
-                     " VALUES (?,?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET last_ts = excluded.last_ts,"
-                     " lockdown_ts = COALESCE(sessions.lockdown_ts, excluded.lockdown_ts),"
-                     " lockdown_score = MAX(COALESCE(sessions.lockdown_score, 0), excluded.lockdown_score)",
-                     (session_id, cwd, ts, ts, ts, result.score))
+        _expire_lockdowns(conn, cfg, ts)
+        if lock:
+            conn.execute("INSERT INTO sessions (session_id, cwd, first_ts, last_ts, lockdown_ts, lockdown_score)"
+                         " VALUES (?,?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET last_ts = excluded.last_ts,"
+                         " lockdown_ts = COALESCE(sessions.lockdown_ts, excluded.lockdown_ts),"
+                         " lockdown_score = MAX(COALESCE(sessions.lockdown_score, 0), excluded.lockdown_score)",
+                         (session_id, cwd, ts, ts, ts, result.score))
+        else:
+            conn.execute("INSERT INTO sessions (session_id, cwd, first_ts, last_ts) VALUES (?,?,?,?)"
+                         " ON CONFLICT(session_id) DO UPDATE SET last_ts = excluded.last_ts",
+                         (session_id, cwd, ts, ts))
         conn.execute(
             "INSERT INTO events (session_id, ts, tool, kind, summary, paths_json, hosts_json, material, decision,"
             " rule_id, reason, score, evidence) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (session_id, ts, tool, "scan", a.summary, json.dumps(a.paths), json.dumps(a.hosts), "public",
-             FLAGGED, "INJECT-1", engine.RULES["INJECT-1"], result.score, result.evidence))
+             FLAGGED, rule, engine.RULES[rule], result.score, result.evidence))
         conn.execute("COMMIT")
     return out
 
@@ -320,25 +347,36 @@ def list_approvals() -> list[dict[str, Any]]:
 
 # ---------- dashboard reads ----------
 
+def _lockdown_until(sess: dict[str, Any], cfg: engine.GuardConfig) -> float | None:
+    if not sess.get("lockdown_ts") or cfg.lockdown_minutes <= 0:
+        return None
+    return sess["lockdown_ts"] + cfg.lockdown_minutes * 60
+
+
 def list_sessions() -> list[dict[str, Any]]:
+    cfg = config()
     with connect() as conn:
-        rows = conn.execute("SELECT * FROM sessions ORDER BY last_ts DESC LIMIT 50").fetchall()
+        _expire_lockdowns(conn, cfg, now())
+        rows =conn.execute("SELECT * FROM sessions ORDER BY last_ts DESC LIMIT 50").fetchall()
         out = []
         for r in rows:
             counts = {k: 0 for k in (ALLOWED, BLOCKED, APPROVAL_REQUIRED, FLAGGED)}
             for c in conn.execute("SELECT decision, COUNT(*) n FROM events WHERE session_id = ? GROUP BY decision",
                                   (r["session_id"],)):
                 counts[c["decision"]] = c["n"]
-            out.append({**dict(r), "counts": counts, "n_events": sum(counts.values())})
+            out.append({**dict(r), "lockdown_until": _lockdown_until(dict(r), cfg), "counts": counts,
+                        "n_events": sum(counts.values())})
         return out
 
 
 def session_detail(session_id: str) -> dict[str, Any]:
+    cfg = config()
     with connect() as conn:
-        sess = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
+        _expire_lockdowns(conn, cfg, now())
+        sess =conn.execute("SELECT * FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
         if sess is None:
             raise GuardError("Unknown session", 404)
         rows = conn.execute("SELECT * FROM events WHERE session_id = ? ORDER BY id", (session_id,)).fetchall()
     events = [{**{k: r[k] for k in r.keys() if not k.endswith("_json")},
                "paths": json.loads(r["paths_json"]), "hosts": json.loads(r["hosts_json"])} for r in rows]
-    return {"session": dict(sess), "events": events}
+    return {"session": {**dict(sess), "lockdown_until": _lockdown_until(dict(sess), cfg)}, "events": events}

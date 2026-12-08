@@ -236,3 +236,14 @@ def test_ai_cannot_print_the_token_or_uninstall_the_guard(guarded):
     assert guarded("Bash", bash("agent-guard start --no-browser"))["rule_id"] == "TAMPER-1"  # it prints the token
     assert guarded("Bash", bash("pip uninstall -y agent-guard"))["rule_id"] == "TAMPER-1"
     assert guarded("Bash", bash("agent-guard serve --port 9000"))["rule_id"] == "OTHER-1"
+
+def test_working_in_a_clone_of_agent_guard_is_not_tampering(guarded):
+    """TAMPER-1 used to match any path containing agent_guard/, so all git work in a clone of the
+    project was blocked. The installed package, the state folder and the token stay protected."""
+    for cmd in ("git add src/agent_guard/hook.py", "cat src/agent_guard/engine.py",
+                r"git diff src\agent_guard\service.py"):
+        assert guarded("Bash", bash(cmd))["rule_id"] != "TAMPER-1", cmd
+    for cmd in (r"type C:\Python315\Lib\site-packages\agent_guard\service.py",
+                "python -c \"import agent_guard.service as s; print(s.admin_token())\"",
+                "python -c \"from agent_guard import service\""):
+        assert guarded("Bash", bash(cmd))["rule_id"] == "TAMPER-1", cmd

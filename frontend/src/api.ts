@@ -13,6 +13,7 @@ export interface Session {
   n_events: number;
   lockdown_ts: number | null; // set when the ML detector flagged a prompt injection
   lockdown_score: number | null;
+  lockdown_until?: number | null; // when lockdown ends by itself (null: only a human can release it)
 }
 
 export interface GuardEvent {

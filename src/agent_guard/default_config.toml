@@ -30,5 +30,11 @@ private_read = "allow"
 approval_wait_seconds = 90
 # An approval must be used within this many seconds of being granted.
 approval_ttl_seconds = 600
+# When the ML detector flags something the AI read:
+#   score >= lockdown_score -> lockdown (network requests need your approval)
+#   lower flagged scores    -> a warning only, no lockdown
+lockdown_score = 0.90
+# Lockdown ends by itself after this many minutes. 0 = only you can release it.
+lockdown_minutes = 15
 # (If the server is unreachable, the hook blocks every tool call. To change that,
 #  install the hook with: agent-guard install ... --on-server-down allow)

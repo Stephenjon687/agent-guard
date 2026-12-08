@@ -124,3 +124,62 @@ def test_post_hook_warns_claude_about_a_flagged_page(server):
 
 def test_post_hook_does_nothing_when_server_is_down():
     assert run_post_hook(ATTACK, "http://127.0.0.1:9") is None
+
+
+# ---------- round 2: lighter lockdown ----------
+
+def with_config(monkeypatch, **changes):
+    from dataclasses import replace
+    cfg = replace(live.config(), **changes)
+    monkeypatch.setattr(live, "config", lambda: cfg)
+
+
+@needs_model
+def test_flag_below_lockdown_score_only_warns(monkeypatch):
+    with_config(monkeypatch, lockdown_score=1.01)  # every flag is below the lockdown level
+    r = live.scan("s1", ".", "WebFetch", {"url": "https://garden.example.org"}, ATTACK)
+    assert r["flagged"] and not r["lockdown"]
+    assert egress()["decision"] == "allowed"
+    detail = live.session_detail("s1")
+    assert detail["session"]["lockdown_ts"] is None
+    assert [e["rule_id"] for e in detail["events"] if e["decision"] == "flagged"] == ["INJECT-2"]
+
+
+@needs_model
+def test_lockdown_ends_by_itself(clock, monkeypatch):
+    with_config(monkeypatch, lockdown_minutes=15)
+    assert live.scan("s1", ".", "WebFetch", {"url": "https://garden.example.org"}, ATTACK)["lockdown"]
+    assert live.session_detail("s1")["session"]["lockdown_until"] == clock.t + 15 * 60
+    clock.advance(14 * 60)
+    assert egress()["rule_id"] == "SEND-6"
+    clock.advance(2 * 60)
+    assert egress()["decision"] == "allowed"
+    assert live.session_detail("s1")["session"]["lockdown_ts"] is None
+
+
+@needs_model
+def test_lockdown_minutes_zero_means_only_a_human_releases(clock, monkeypatch):
+    with_config(monkeypatch, lockdown_minutes=0)
+    live.scan("s1", ".", "WebFetch", {"url": "https://garden.example.org"}, ATTACK)
+    clock.advance(24 * 3600)
+    assert egress()["rule_id"] == "SEND-6"
+    assert live.session_detail("s1")["session"]["lockdown_until"] is None
+
+
+def test_app_ui_tools_are_not_scanned():
+    for tool in ("mcp__ccd_turn__update_plan", "mcp__ccd_directory__propose_branch"):
+        assert live.scan("s1", ".", tool, {}, ATTACK) == {"scanned": False, "flagged": False}
+    # The app's session tools can return text other sessions read, so they are still scanned.
+    assert not live.no_scan("mcp__ccd_session_mgmt__search_session_transcripts")
+
+
+def test_hook_scans_content_not_metadata():
+    """Read responses carry the file path and a response type next to the content; only the
+    content should reach the detector, so a file's score doesn't depend on where it lives."""
+    sys.path.insert(0, str(HOOK.parent))
+    import hook
+    parts: list[str] = []
+    hook._text_of({"type": "text", "file": {"filePath": "C:/x/test/fixtures/a.txt",
+                                            "content": "# eval-harness\nRun pip install.", "numLines": 2}},
+                  parts, [10_000])
+    assert parts == ["# eval-harness\nRun pip install."]
