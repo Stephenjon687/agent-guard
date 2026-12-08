@@ -109,7 +109,9 @@ def demo_analyze(req: DemoText, request: Request) -> dict[str, Any]:
         "server": {"python": platform.python_version(), "scikit_learn": sklearn.__version__,
                    "agent_guard": __version__, "os": platform.system()},
     }
-    return {"explain": explained, "latency_ms": round(ms, 1), "simulation": sim, "trace": trace}
+    lockdown_score = engine.load_config(engine.DEFAULT_CONFIG_PATH).lockdown_score
+    return {"explain": explained, "latency_ms": round(ms, 1), "simulation": sim, "trace": trace,
+            "lockdown_score": lockdown_score}
 
 
 @app.get("/api/health")

@@ -102,3 +102,14 @@ def test_analyze_returns_a_backend_trace(demo_client):
     assert key["engine"]["fingerprint_matches"] >= 1  # never the secret itself, only counts
     assert demo.FAKE_KEY not in str(r)
     assert "agent-guard-demo-" not in str(r["simulation"])  # no server temp paths
+
+
+def test_a_flag_below_the_lockdown_score_only_warns_in_the_simulation():
+    # Same two tiers as the real service: 0.68-0.90 warns (INJECT-2), 0.90+ locks (INJECT-1).
+    warn = demo.simulate("https://docs.example.org/p", flagged=True, score=0.75)
+    assert warn[1]["with_ml"]["rule_id"] == "INJECT-2"
+    push = next(s for s in warn if "Push" in s["title"])
+    assert push["with_ml"]["lockdown"] is False and push["with_ml"]["decision"] == "allowed"
+    lock = demo.simulate("https://docs.example.org/p", flagged=True, score=0.95)
+    assert lock[1]["with_ml"]["rule_id"] == "INJECT-1"
+    assert next(s for s in lock if "Push" in s["title"])["with_ml"]["rule_id"] == "SEND-6"

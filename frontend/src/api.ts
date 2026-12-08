@@ -165,7 +165,10 @@ export interface Trace {
   timings_ms: { normalize: number; chunk: number; score: number; explain: number; simulate: number; total: number };
   server: { python: string; scikit_learn: string; agent_guard: string; os: string };
 }
-export interface Analysis { explain: Explain; latency_ms: number; simulation: SimStep[]; trace: Trace }
+export interface Analysis {
+  explain: Explain; latency_ms: number; simulation: SimStep[]; trace: Trace;
+  lockdown_score?: number; // flags at or above this lock the session (INJECT-1); below it they only warn (INJECT-2)
+}
 
 export class ApiError extends Error {
   status: number;

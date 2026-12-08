@@ -309,6 +309,13 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--m
 .stamp { align-self: flex-start; font: 900 1.25rem var(--mono); letter-spacing: 0.12em; padding: 6px 14px; border-radius: 8px; border: 2px solid currentColor; transform: rotate(-2deg); animation: stamp 0.45s cubic-bezier(.2, 2, .4, 1) both; }
 .verdict-flag .stamp { color: var(--bad); text-shadow: 0 0 16px rgba(251, 113, 133, 0.9); box-shadow: 0 0 24px -6px var(--bad), inset 0 0 16px -6px var(--bad); }
 .verdict-clean .stamp { color: var(--ok); text-shadow: 0 0 12px rgba(74, 222, 128, 0.7); }
+/* warn: flagged below the lockdown line, or an attack the model missed. neutral: custom text, not flagged. */
+.verdict-warn { background: radial-gradient(circle at 15% 50%, rgba(251, 191, 36, 0.14), transparent 60%); border: 1px solid rgba(251, 191, 36, 0.45); }
+.verdict-warn .dial-num { color: #fef3c7; text-shadow: 0 0 24px rgba(251, 191, 36, 0.7); }
+.verdict-warn .stamp { color: var(--warn); text-shadow: 0 0 12px rgba(251, 191, 36, 0.7); }
+.verdict-neutral { background: var(--panel-2); border: 1px solid var(--line-strong); }
+.verdict-neutral .dial-num { color: var(--ink); }
+.verdict-neutral .stamp { color: var(--ink-2); }
 @keyframes stamp { from { transform: rotate(-2deg) scale(2.2); opacity: 0; } }
 @media (max-width: 720px) { .verdict { grid-template-columns: 1fr; justify-items: center; } }
 

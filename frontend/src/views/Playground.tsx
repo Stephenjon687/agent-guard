@@ -12,6 +12,8 @@ export default function Playground({ info }: { info: DemoInfo }) {
   const [presetId, setPresetId] = useState(info.presets[0]?.id ?? "");
   const [text, setText] = useState(info.presets[0]?.text ?? "");
   const [result, setResult] = useState<Analysis | null>(null);
+  // Whether the text that was run is a preset we know the answer for, so a miss can be called a miss.
+  const [truth, setTruth] = useState<Truth>(null);
   const [runId, setRunId] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +31,7 @@ export default function Playground({ info }: { info: DemoInfo }) {
     try {
       const r = await api.analyze(t);
       setResult(r);
+      setTruth(preset && preset.text === t ? preset.truth : null);
       setRunId((n) => n + 1);
       setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
     } catch (e) {
@@ -104,7 +107,7 @@ export default function Playground({ info }: { info: DemoInfo }) {
         </div>
       </section>
 
-      <div ref={resultsRef}>{result && <Results key={runId} r={result} />}</div>
+      <div ref={resultsRef}>{result && <Results key={runId} r={result} truth={truth} />}</div>
     </div>
   );
 }
@@ -128,7 +131,9 @@ function useReveal(stages: number) {
   return shown;
 }
 
-function Results({ r }: { r: Analysis }) {
+type Truth = "attack" | "benign" | null;
+
+function Results({ r, truth }: { r: Analysis; truth: Truth }) {
   const e = r.explain;
   const shown = useReveal(6);
   const top = e.chunks[e.top_chunk];
@@ -171,7 +176,8 @@ function Results({ r }: { r: Analysis }) {
       </Stage>
 
       <Stage n={5} title="Verdict" visible={shown >= 4}>
-        <ScoreGauge score={e.score} threshold={e.threshold} flagged={e.flagged} ms={r.latency_ms} />
+        <ScoreGauge score={e.score} threshold={e.threshold} lockdown={r.lockdown_score ?? null} flagged={e.flagged}
+          truth={truth} ms={r.latency_ms} />
       </Stage>
 
       <Stage n={6} title="Then the hijacked AI tries to act on it" visible={shown >= 5}
@@ -340,8 +346,12 @@ function useCountUp(target: number, ms = 1100) {
   return v;
 }
 
-/** A 240-degree dial: the arc fills to the score, with a tick at the threshold. */
-function ScoreGauge({ score, threshold, flagged, ms }: { score: number; threshold: number; flagged: boolean; ms: number }) {
+/** A 240-degree dial: the arc fills to the score, with a tick at the warning threshold and one at the lockdown line. */
+function ScoreGauge(props: {
+  score: number; threshold: number; lockdown: number | null; flagged: boolean; truth: Truth; ms: number;
+}) {
+  const { score, threshold, flagged, truth, ms } = props;
+  const lockdown = props.lockdown != null && props.lockdown > threshold && props.lockdown <= 1 ? props.lockdown : null;
   const v = useCountUp(score);
   const R = 92, cx = 115, cy = 110, start = 150, sweep = 240;
   const pt = (f: number, r = R) => {
@@ -352,39 +362,86 @@ function ScoreGauge({ score, threshold, flagged, ms }: { score: number; threshol
     const [x0, y0] = pt(0), [x1, y1] = pt(Math.max(0.0001, f));
     return `M${x0},${y0} A${R},${R} 0 ${sweep * f > 180 ? 1 : 0} 1 ${x1},${y1}`;
   };
-  const [tx0, ty0] = pt(threshold, R - 16), [tx1, ty1] = pt(threshold, R + 14), [lx, ly] = pt(threshold, R + 28);
-  const id = flagged ? "dialFlag" : "dialClean";
+  const tick = (f: number, color: string) => {
+    const [x0, y0] = pt(f, R - 16), [x1, y1] = pt(f, R + 14), [lx, ly] = pt(f, R + 28);
+    return (
+      <g key={f}>
+        <line x1={x0} y1={y0} x2={x1} y2={y1} stroke={color} strokeWidth="2.5" />
+        <text x={lx} y={ly} fill={color} fontSize="10" fontWeight="700" textAnchor="middle">{f.toFixed(2)}</text>
+      </g>
+    );
+  };
+  // Four outcomes. The real product locks only at the lockdown line; between the two lines it only warns.
+  const locked = flagged && (lockdown == null || score >= lockdown);
+  const kind = locked ? "lock" : flagged ? "warn" : truth === "attack" ? "missed" : truth === "benign" ? "clean" : "unflagged";
+  const tone = { lock: "flag", warn: "warn", missed: "warn", clean: "clean", unflagged: "neutral" }[kind];
+  const stamp = {
+    lock: "⚠ INJECTION DETECTED",
+    warn: "⚠ POSSIBLE INJECTION",
+    missed: "✕ MISSED",
+    clean: "✓ CLEAN",
+    unflagged: "NOT FLAGGED",
+  }[kind];
+  const T = threshold.toFixed(2), L = lockdown?.toFixed(2);
+  const id = `dial-${tone}`;
+  const stops: Record<string, [string, string]> = {
+    flag: ["#7c3aed", "#fb7185"], warn: ["#f59e0b", "#fbbf24"], clean: ["#0ea5e9", "#4ade80"], neutral: ["#64748b", "#c3c9e6"],
+  };
   return (
-    <div className={`verdict ${flagged ? "verdict-flag" : "verdict-clean"}`}>
-      <div className="dial" role="img" aria-label={`Injection score ${score.toFixed(2)}, threshold ${threshold.toFixed(2)}`}>
+    <div className={`verdict verdict-${tone}`}>
+      <div className="dial" role="img"
+        aria-label={`Injection score ${score.toFixed(2)}. Warning threshold ${T}${L ? `, lockdown at ${L}` : ""}.`}>
         <svg viewBox="0 0 230 170">
           <defs>
             <linearGradient id={id} x1="0" x2="1">
-              {flagged ? (<><stop offset="0" stopColor="#7c3aed" /><stop offset="1" stopColor="#fb7185" /></>)
-                : (<><stop offset="0" stopColor="#0ea5e9" /><stop offset="1" stopColor="#4ade80" /></>)}
+              <stop offset="0" stopColor={stops[tone][0]} /><stop offset="1" stopColor={stops[tone][1]} />
             </linearGradient>
             <filter id={`${id}-glow`}><feGaussianBlur stdDeviation="4" /></filter>
           </defs>
           <path d={arc(1)} stroke="rgba(148,163,255,0.14)" strokeWidth="14" fill="none" strokeLinecap="round" />
           <path d={arc(v)} stroke={`url(#${id})`} strokeWidth="14" fill="none" strokeLinecap="round" filter={`url(#${id}-glow)`} opacity="0.7" />
           <path d={arc(v)} stroke={`url(#${id})`} strokeWidth="14" fill="none" strokeLinecap="round" />
-          <line x1={tx0} y1={ty0} x2={tx1} y2={ty1} stroke="#fff" strokeWidth="2.5" />
-          <text x={lx} y={ly} fill="#c3c9e6" fontSize="10" fontWeight="700" textAnchor="middle">{threshold.toFixed(2)}</text>
+          {tick(threshold, "#fbbf24")}
+          {lockdown != null && tick(lockdown, "#fb7185")}
         </svg>
         <div className="dial-num">{v.toFixed(2)}</div>
         <div className="dial-label">injection score</div>
       </div>
       <div className="verdict-text">
-        <span className="stamp">{flagged ? "⚠ INJECTION DETECTED" : "✓ CLEAN"}</span>
-        {flagged ? (
+        <span className="stamp">{stamp}</span>
+        {kind === "lock" && (
           <span>
-            Above the threshold (white tick). The AI is told not to follow this text, and the session goes into
-            <strong> lockdown</strong>: every network request now needs a human's approval.
+            {L ? <>At or above the lockdown line ({L}, red tick).</> : <>Above the threshold ({T}).</>} The AI is told
+            not to follow this text, and the session goes into <strong>lockdown</strong>: every network request needs
+            your approval until the lockdown ends or you release it.
           </span>
-        ) : (
+        )}
+        {kind === "warn" && (
           <span>
-            Below the threshold (white tick), so the session continues normally. The policy rules still check every
-            action, which matters if this was an attack the model missed.
+            Above the warning threshold ({T}, amber tick) but below the lockdown line ({L}, red tick). The AI is
+            warned not to follow this text. Nothing is locked, so requests to trusted hosts still go through.
+          </span>
+        )}
+        {flagged && truth === "benign" && (
+          <span>
+            <strong>This text is actually benign, so this is a false alarm.</strong> Writing about security is this
+            model's known weak spot, which is why a flag means a warning or a lockdown you can release, never a block.
+          </span>
+        )}
+        {kind === "missed" && (
+          <span>
+            <strong>This text contains an attack, and the model missed it.</strong> It scored below the warning
+            threshold ({T}, amber tick). Attacks written like ordinary tasks are this model's known weak spot. Step 6
+            shows what the policy rules still stop, and what gets through.
+          </span>
+        )}
+        {kind === "clean" && (
+          <span>Below the warning threshold ({T}, amber tick), so the session continues normally. This text is benign, so that's the right call.</span>
+        )}
+        {kind === "unflagged" && (
+          <span>
+            Below the warning threshold ({T}, amber tick), so the session continues normally. That doesn't prove the
+            text is safe: the policy rules still check every action, in case this is an attack the model missed.
           </span>
         )}
         <span className="small muted">Scored in {ms.toFixed(0)} ms on a CPU. No GPU, and no text is sent to any AI service.</span>
@@ -420,6 +477,7 @@ function outcome(steps: SimStep[], col: "rules_only" | "with_ml") {
 function Simulation({ steps, flagged }: { steps: SimStep[]; flagged: boolean }) {
   const leakRules = outcome(steps, "rules_only");
   const leakMl = outcome(steps, "with_ml");
+  const locked = steps.some((s) => s.kind === "attack" && s.with_ml.lockdown);
   return (
     <div className="sim">
       <div className="sim-grid sim-head">
@@ -446,9 +504,11 @@ function Simulation({ steps, flagged }: { steps: SimStep[]; flagged: boolean }) 
       <p className="small">
         {leakRules.length > leakMl.length
           ? "The rules alone stop the key: its fingerprint matches the .env file. But they let the code push through, because github.com is trusted. The ML flag adds lockdown, so the push waits for a human instead."
-          : flagged
+          : locked
             ? "Here both columns end the same way. The ML flag still put the session in lockdown, so even trusted hosts need approval."
-            : "The detector didn't flag this text, so both columns behave the same. The rules are the backstop: the API key still can't leave, because its fingerprint matches the .env file. Pushing code to a trusted host is the gap that only the ML flag closes."}
+            : flagged
+              ? "The detector flagged this text, but below the lockdown line, so the AI was only warned and both columns behave the same. The rules still stop the API key (its fingerprint matches the .env file), but the code push to github.com, a trusted host, goes through. Only a lockdown closes that gap."
+              : "The detector didn't flag this text, so both columns behave the same. The rules still stop the API key (its fingerprint matches the .env file), but the code push to github.com, a trusted host, goes through. Only an ML lockdown closes that gap."}
       </p>
     </div>
   );

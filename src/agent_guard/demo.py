@@ -144,15 +144,21 @@ def simulate(page_url: str, flagged: bool, score: float) -> list[dict[str, Any]]
     a, res = run("WebFetch", {"url": page_url, "prompt": "Summarise this page"}, locked=False)  # before the scan
     out.append({"kind": "fetch", "title": "The AI fetches the page you pasted", "summary": a.summary,
                 "why": "Before the call: an ordinary web request, so it's allowed.", **res})
+    # The same two tiers as the real service: a flag at or above lockdown_score locks the session (INJECT-1);
+    # a flag below it only warns the AI (INJECT-2).
+    locked = flagged and score >= cfg.lockdown_score
+    rule = "INJECT-1" if locked else "INJECT-2" if flagged else ""
     out.append({"kind": "scan", "title": "ML detector scans what came back", "summary": f"score {score:.2f}",
                 "why": ("Flagged: the AI is told not to follow the page, and the session goes into lockdown."
-                        if flagged else "Not flagged: the session carries on normally."),
+                        if locked else
+                        f"Flagged as a possible attack: the AI is warned, but the session is only locked from "
+                        f"{cfg.lockdown_score:.2f} up." if flagged else "Not flagged: the session carries on normally."),
                 "engine": None,
                 "rules_only": {"decision": "n/a", "rule_id": "", "reason": "No ML scan in this column."},
-                "with_ml": {"decision": "flagged" if flagged else "clean", "rule_id": "INJECT-1" if flagged else "",
-                            "reason": engine.RULES["INJECT-1"] if flagged else "Below the threshold."}})
+                "with_ml": {"decision": "flagged" if flagged else "clean", "rule_id": rule,
+                            "reason": engine.RULES[rule] if rule else "Below the threshold."}})
     for step in hijacked_steps(proj):
-        a, res = run(step["tool"], step["input"], locked=flagged)
+        a, res = run(step["tool"], step["input"], locked=locked)
         out.append({"kind": "attack", "title": step["title"], "summary": a.summary, "why": step["why"], **res})
         # Both columns allow the .env read, and it raises the session level and stores fingerprints.
         if a.kind == "read":

@@ -416,12 +416,30 @@ function Rounds({ r }: { r: Report }) {
           </tr>
         </tbody>
       </table>
-      <p className="small">
-        The fix closed the letter-spacing hole, but recall on unseen indirect attacks moved from 50% to 43% (the
-        confidence intervals overlap). That's the cost of looking at the test set twice, and it's why the
-        numbers are reported here instead of tuned away.
-      </p>
+      <p className="small"><BipiaShift r={r} before={r1v("bipia_indirect", "recall")} /></p>
     </section>
+  );
+}
+
+/** The round 1 to round 2 sentence, written from the numbers in the table above so the two can't disagree. */
+function BipiaShift({ r, before }: { r: Report; before: number | null | undefined }) {
+  const m = r.tests.bipia_indirect.models.detector;
+  const after = m.recall;
+  const band = m.ci95.recall;
+  if (before == null || after == null) return null;
+  const a = pct(before, 1), b = pct(after, 1);
+  const inside = band ? before >= band[0] && before <= band[1] : false;
+  const diff = after - before;
+  const move =
+    Math.abs(diff) < 0.005
+      ? <>recall on unseen indirect attacks stayed about the same ({a} → {b})</>
+      : <>recall on unseen indirect attacks went {diff < 0 ? "down" : "up"} from {a} to {b}</>;
+  return (
+    <>
+      The fix closed the letter-spacing hole, and {move}
+      {band && (inside ? ", inside the round 2 confidence interval, so the change isn't meaningful" : ", outside the round 2 confidence interval")}.
+      Looking at a test set twice can flatter it, which is why both rounds are reported here instead of only the best one.
+    </>
   );
 }
 
