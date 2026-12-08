@@ -60,9 +60,10 @@ export default function Guide() {
             </thead>
             <tbody>
               <tr><td><code>Blocked</code> (SEND-2/3/5)</td><td>Claude tried to send a secret or your code somewhere untrusted</td><td>Nothing: the guard is working</td></tr>
-              <tr><td><code>Waiting for approval</code> (SEND-4)</td><td>A network request after Claude read a secret</td><td>Check it in the dashboard, then <strong>Approve once</strong> or <strong>Deny</strong> (90 seconds)</td></tr>
+              <tr><td><code>Waiting for approval</code> (SEND-4)</td><td>A <code>curl</code> or other terminal request to an unlisted site after Claude read a secret</td><td>Check it in the dashboard, then <strong>Approve once</strong> or <strong>Deny</strong> (90 seconds)</td></tr>
               <tr><td><code>INJECT-2</code> warning</td><td>Something Claude read <em>might</em> be an attack (score 0.68 to 0.90)</td><td>Nothing is locked. Have a look if you’re curious</td></tr>
-              <tr><td><code>INJECT-1</code> + Lockdown</td><td>Something Claude read <em>looks</em> like an attack (score 0.90+)</td><td>Network requests need your OK until it ends (see below)</td></tr>
+              <tr><td><code>INJECT-1</code> + Lockdown</td><td>Something Claude read <em>looks</em> like an attack (score 0.90+)</td><td>Pushes, uploads and page reads on unlisted sites need your OK until it ends (see below)</td></tr>
+              <tr><td><code>SEARCH-1</code></td><td>Claude searched the web or read a page</td><td>Nothing: searches are always allowed</td></tr>
               <tr><td><code>TAMPER-1</code></td><td>Claude touched Agent Guard’s token, settings or installed files</td><td>Expected. Change Agent Guard yourself</td></tr>
               <tr><td><code>server is unreachable</code></td><td>The <code>agent-guard start</code> window was closed</td><td>Run <code>agent-guard start</code> again</td></tr>
             </tbody>
@@ -72,10 +73,13 @@ export default function Guide() {
         <li>
           <h3>End a lockdown</h3>
           <p className="small muted">
-            A lockdown <strong>ends by itself after 15 minutes</strong>; the banner shows when. To end it now, click{" "}
+            During a lockdown Claude keeps editing files, running local commands and searching the web, and can read
+            pages on GitHub, PyPI and npm. <code>git push</code>, <code>curl</code>, uploads and pages on other sites wait
+            for your approval. A lockdown <strong>ends by itself after 15 minutes</strong>; the banner shows when. To end it now, click{" "}
             <strong>“It was a false alarm: release the session”</strong> in the dashboard. The first time, paste your
-            token and click <strong>Release</strong>; after that it’s one click. Only you can release a lockdown,
-            never Claude.
+            token and click <strong>Release</strong>; after that it’s one click. Or start a message to Claude with{" "}
+            <strong>release lockdown</strong> (for example “release lockdown, false alarm, push it”) and Claude can push
+            again. Only you can release a lockdown, never Claude: the phrase only counts when you type it.
           </p>
         </li>
 
@@ -93,7 +97,8 @@ export default function Guide() {
               <tr><td><code>lockdown_minutes</code></td><td>15</td><td>How long a lockdown lasts. 0 = only you can end it</td></tr>
               <tr><td><code>private_read</code></td><td><code>"allow"</code></td><td><code>"ask"</code> makes Claude ask before reading any secret file</td></tr>
               <tr><td><code>approval_wait_seconds</code></td><td>90</td><td>How long Claude waits for you to click Approve</td></tr>
-              <tr><td><code>allow_hosts</code></td><td>GitHub, PyPI, npm</td><td>Sites your code may be uploaded to</td></tr>
+              <tr><td><code>allow_hosts</code></td><td>GitHub, PyPI, npm</td><td>Sites your code may be uploaded to, and pages Claude may read during a lockdown</td></tr>
+              <tr><td><code>free_web_search</code></td><td><code>true</code></td><td>Searches and page reads are allowed, even after Claude reads a secret. <code>false</code> = normal network rules</td></tr>
             </tbody>
           </table>
         </li>
@@ -129,7 +134,7 @@ export default function Guide() {
         </p>
         <p className="small muted">
           <strong>A normal file got flagged.</strong> A false alarm. Below 0.90 it’s only a warning; if it locked the
-          session, release it from the dashboard. Raising <code>lockdown_score</code> means fewer lockdowns.
+          session, type <strong>release lockdown</strong> to Claude or release it from the dashboard. Raising <code>lockdown_score</code> means fewer lockdowns.
         </p>
         <p className="small muted">
           <strong>I updated it but nothing changed.</strong> Restart it: Ctrl+C in its window, then{" "}

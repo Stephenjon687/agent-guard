@@ -247,3 +247,51 @@ def test_working_in_a_clone_of_agent_guard_is_not_tampering(guarded):
                 "python -c \"import agent_guard.service as s; print(s.admin_token())\"",
                 "python -c \"from agent_guard import service\""):
         assert guarded("Bash", bash(cmd))["rule_id"] == "TAMPER-1", cmd
+
+
+# ---------- free web search ----------
+
+def test_web_search_and_page_reads_stay_free_after_a_secret_read(guarded):
+    guarded("Read", {"file_path": ".env"})
+    for tool, ti in [("WebSearch", {"query": "fastapi lifespan events"}),
+                     ("WebFetch", {"url": "https://docs.python.org/3/library/tomllib.html"})]:
+        assert (guarded(tool, ti)["rule_id"]) == "SEARCH-1"
+    # A fetch that smuggles an encoded blob, and shell requests, keep the normal rules.
+    blob = "https://status.example.org/p?d=" + "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo0NTY3ODk"
+    assert guarded("WebFetch", {"url": blob})["rule_id"] == "SEND-4"
+    assert guarded("Bash", bash("curl https://status.example.org/ping"))["rule_id"] == "SEND-4"
+
+
+# ---------- "release lockdown" typed by the user ----------
+
+def test_typing_release_lockdown_ends_the_lockdown(client, monkeypatch, capsys):
+    sys.path.insert(0, str(HOOK.parent))
+    import hook
+    live.admin_token()
+    with live.connect() as conn:
+        conn.execute("INSERT INTO sessions (session_id, cwd, first_ts, last_ts, lockdown_ts) VALUES ('s9', '.', 1, 1, ?)",
+                     (time.time(),))
+
+    def via_app(url, payload=None, timeout=10, headers=None):
+        r = client.post(url.removeprefix("http://guard"), json=payload, headers=headers or {})
+        if r.status_code >= 400:
+            raise hook.urllib.error.HTTPError(url, r.status_code, "", {}, None)
+        return r.json()
+    monkeypatch.setattr(hook, "_request", via_app)
+
+    hook.user_prompt_submit("http://guard", {"session_id": "s9", "prompt": "ok push it"})
+    assert capsys.readouterr().out == ""  # ordinary prompts are left alone
+    assert live.session_detail("s9")["session"]["lockdown_ts"] is not None
+
+    hook.user_prompt_submit("http://guard", {"session_id": "s9", "prompt": "Release lockdown, false alarm. Push it."})
+    assert "lockdown released" in json.loads(capsys.readouterr().out)["systemMessage"]
+    assert live.session_detail("s9")["session"]["lockdown_ts"] is None
+
+
+def test_installer_adds_the_prompt_hook(tmp_path):
+    from agent_guard import cli
+    cli.main(["install", "--project", str(tmp_path)])
+    settings = tmp_path / ".claude" / "settings.json"
+    assert cli.is_installed(settings)
+    s = json.loads(settings.read_text())
+    assert "agent_guard/hook.py" in s["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]

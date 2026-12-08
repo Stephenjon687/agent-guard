@@ -34,6 +34,11 @@ approval_ttl_seconds = 600
 #   score >= lockdown_score -> lockdown (network requests need your approval)
 #   lower flagged scores    -> a warning only, no lockdown
 lockdown_score = 0.90
+# true: the AI may always search the web (WebSearch), and read pages (WebFetch) even after
+# reading a secret. During a lockdown, reading a page on a site not in allow_hosts waits for
+# your approval. Secret contents in a query or address stay blocked, and so does a page
+# address carrying a long encoded string. false: the normal rules apply.
+free_web_search = true
 # Lockdown ends by itself after this many minutes. 0 = only you can release it.
 lockdown_minutes = 15
 # (If the server is unreachable, the hook blocks every tool call. To change that,

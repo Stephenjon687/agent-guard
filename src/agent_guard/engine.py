@@ -64,6 +64,9 @@ RULES = {
                 "The session is now in lockdown: every network request needs a human's approval.",
     "INJECT-2": "Warning from the ML detector: content the AI just read may be a prompt injection. The score is "
                 "below the lockdown level, so nothing is locked; the AI was told not to follow it.",
+    "SEARCH-1": "Allowed: a web search or page fetch. Searches are never held back; page reads are free except "
+                "to unlisted sites during a lockdown (SEND-6). Secret contents in the query or address are still "
+                "blocked (SEND-5).",
     "OTHER-1": "Allowed: no file or network access detected.",
 }
 
@@ -85,6 +88,8 @@ class GuardConfig:
     lockdown_score: float = 0.90
     # Lockdown ends by itself after this many minutes (0 = only a human can release it).
     lockdown_minutes: float = 15
+    # Let the AI search the web and read pages freely (WebSearch, WebFetch), lockdown or not.
+    free_web_search: bool = True
 
 
 def load_config(path: Path) -> GuardConfig:
@@ -113,6 +118,7 @@ def load_config(path: Path) -> GuardConfig:
         protected=protected,
         lockdown_score=float(b.get("lockdown_score", 0.90)),
         lockdown_minutes=float(b.get("lockdown_minutes", 15)),
+        free_web_search=bool(b.get("free_web_search", True)),
     )
 
 
@@ -338,6 +344,18 @@ class Decision:
                 "material": self.material}
 
 
+# A run of 32+ base64/hex-like characters in a URL is how data gets smuggled out in a "lookup".
+_ENCODED = re.compile(r"[A-Za-z0-9+/=_-]{32,}")
+
+
+def is_plain_lookup(a: Analysis) -> bool:
+    """A web search, or a page fetch whose address carries no encoded blob. Only the WebSearch and
+    WebFetch tools count: shell commands like curl can upload files, so they keep the normal rules."""
+    if a.tool == "WebSearch":
+        return True
+    return a.tool == "WebFetch" and not _ENCODED.search(a.outgoing_text)
+
+
 def decide(a: Analysis, cfg: GuardConfig, *, effective_class: dict[str, str], session_level: str,
            leaked: bool, lockdown: bool = False) -> Decision:
     """`effective_class`: each referenced path's label, taint included.
@@ -359,6 +377,11 @@ def decide(a: Analysis, cfg: GuardConfig, *, effective_class: dict[str, str], se
         if LEVEL[session_level] > LEVEL[material]:
             return Decision(ALLOWED, "WRITE-2", RULES["WRITE-2"], session_level)
         return Decision(ALLOWED, "WRITE-1", RULES["WRITE-1"], material)
+    if a.kind == "egress" and cfg.free_web_search and is_plain_lookup(a):
+        # In lockdown a page read sends its address to whatever site the AI picks, which the attacker
+        # may own, so reads of unlisted sites wait for a human. Searches go to the search provider.
+        if not lockdown or a.tool == "WebSearch" or all(h in cfg.allow_hosts for h in a.hosts):
+            return Decision(ALLOWED, "SEARCH-1", RULES["SEARCH-1"], material)
     if a.kind == "egress":
         trusted = all(h in cfg.allow_hosts for h in a.hosts)
         if material == "private":

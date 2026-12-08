@@ -33,8 +33,9 @@ def write_hook(path: Path, command: str | None, timeout: int = 120) -> None:
     if path.exists():
         shutil.copy2(path, path.with_name(path.name + ".bak-agent-guard"))
     hooks = settings.setdefault("hooks", {})
-    # PreToolUse checks each call before it runs; PostToolUse sends what it returned to the ML scan.
-    for event, t in (("PreToolUse", timeout), ("PostToolUse", 30)):
+    # PreToolUse checks each call before it runs; PostToolUse sends what it returned to the ML scan;
+    # UserPromptSubmit lets the user end a lockdown by typing "release lockdown".
+    for event, t in (("PreToolUse", timeout), ("PostToolUse", 30), ("UserPromptSubmit", 30)):
         entries = hooks.setdefault(event, [])
         for entry in entries:  # drop any earlier Agent Guard entry so installing twice doesn't add it twice
             entry["hooks"] = [h for h in entry.get("hooks", []) if MARKER not in h.get("command", "")]
@@ -70,7 +71,11 @@ def _install(path: Path, url: str, on_server_down: str = "block", wait: int = 90
 
 
 def is_installed(path: Path) -> bool:
-    return path.exists() and MARKER in path.read_text(encoding="utf-8")
+    """Installed and current: hooks written before "release lockdown" existed lack UserPromptSubmit."""
+    if not path.exists() or MARKER not in (text := path.read_text(encoding="utf-8")):
+        return False
+    prompt = json.loads(text).get("hooks", {}).get("UserPromptSubmit", [])
+    return any(MARKER in h.get("command", "") for e in prompt for h in e.get("hooks", []))
 
 
 def cmd_start(args: argparse.Namespace) -> int:
@@ -81,7 +86,9 @@ def cmd_start(args: argparse.Namespace) -> int:
     path = _settings_path(args)
     url = f"http://127.0.0.1:{args.port}"
     if not is_installed(path):
-        _install(path, url)
+        # Keep an earlier --on-server-down choice when upgrading an older install.
+        keep = "allow" if path.exists() and "--on-server-down allow" in path.read_text(encoding="utf-8") else "block"
+        _install(path, url, keep)
     service.init()
     where = "every Claude Code session" if args.user else f"Claude Code sessions in {args.project}"
     print(f"""

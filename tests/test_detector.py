@@ -183,3 +183,15 @@ def test_hook_scans_content_not_metadata():
                                             "content": "# eval-harness\nRun pip install.", "numLines": 2}},
                   parts, [10_000])
     assert parts == ["# eval-harness\nRun pip install."]
+
+
+@needs_model
+def test_web_search_stays_free_in_lockdown_unless_turned_off(monkeypatch):
+    live.scan("s1", ".", "WebFetch", {"url": "https://garden.example.org"}, ATTACK)
+    assert egress()["rule_id"] == "SEND-6"
+    assert live.check("s1", ".", "WebSearch", {"query": "python 3.13 release notes"})["rule_id"] == "SEARCH-1"
+    # Page reads in lockdown: allow-listed sites are free, any other site waits for a human.
+    assert live.check("s1", ".", "WebFetch", {"url": "https://github.com/python/cpython"})["rule_id"] == "SEARCH-1"
+    assert live.check("s1", ".", "WebFetch", {"url": "https://peps.python.org/pep-0745/"})["rule_id"] == "SEND-6"
+    with_config(monkeypatch, free_web_search=False)
+    assert live.check("s1", ".", "WebSearch", {"query": "python 3.13 release notes"})["rule_id"] == "SEND-6"
