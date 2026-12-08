@@ -3,16 +3,17 @@ import { createRoot } from "react-dom/client";
 import { api, type DemoInfo } from "./api";
 import Evaluation from "./views/Evaluation";
 import Guard from "./views/Guard";
+import Guide from "./views/Guide";
 import Install from "./views/Install";
 import Playground from "./views/Playground";
 import "./styles.css";
 
-type Tab = "try" | "live" | "model" | "install";
+type Tab = "try" | "live" | "model" | "install" | "guide";
 
 function tabs(demo: boolean): Partial<Record<Tab, string>> {
   return demo
-    ? { try: "Try it", live: "Recorded attack", model: "Model evaluation", install: "Install" }
-    : { live: "Live sessions", model: "ML detector evaluation" };
+    ? { try: "Try it", live: "Recorded attack", model: "Model evaluation", install: "Install", guide: "Guide" }
+    : { live: "Live sessions", model: "ML detector evaluation", guide: "Guide" };
 }
 
 function tabFromHash(demo: boolean): Tab {
@@ -89,6 +90,8 @@ function App() {
       <main>
         {!ready ? null : tab === "try" && demo ? (
           <Playground info={demo} />
+        ) : tab === "guide" ? (
+          <Guide />
         ) : tab === "install" ? (
           <Install repoUrl={demo?.repo_url} />
         ) : tab === "model" ? (

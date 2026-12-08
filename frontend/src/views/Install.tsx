@@ -9,7 +9,7 @@ function repoOf(url: string | null | undefined): string | null {
   return /^https:\/\/github\.com\/[^/]+\/[^/]+$/.test(clean) ? clean : null;
 }
 
-function Cmd({ text, note }: { text: string; note?: string }) {
+export function Cmd({ text, note }: { text: string; note?: string }) {
   const [copied, setCopied] = useState(false);
   const copy = () => {
     navigator.clipboard?.writeText(text).then(() => {

@@ -456,3 +456,8 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--m
 .install-steps { grid-template-columns: minmax(0, 1fr); }
 .install-steps > li, .install-more { min-width: 0; }
 .cmd code { scrollbar-width: thin; }
+
+/* Guide tab */
+.guide-table { margin: 10px 0 4px; width: 100%; }
+.guide-table td, .guide-table th { vertical-align: top; text-align: left; }
+.guide .install-steps li + li { margin-top: 18px; }
