@@ -22,7 +22,7 @@ from typing import Any
 from . import engine
 
 ENABLED = os.environ.get("AGENT_GUARD_DEMO") == "1"
-REPO_URL = os.environ.get("AGENT_GUARD_REPO_URL", "")
+REPO_URL = os.environ.get("AGENT_GUARD_REPO_URL") or "https://github.com/Stephenjon687/agent-guard"
 MAX_DEMO_CHARS = 20_000
 RATE_LIMIT = (30, 60.0)  # requests per window (seconds), per client
 

@@ -30,10 +30,12 @@ function Cmd({ text, note }: { text: string; note?: string }) {
   );
 }
 
+const DEFAULT_REPO = "https://github.com/Stephenjon687/agent-guard";
+
 export default function Install({ repoUrl }: { repoUrl?: string | null }) {
-  const repo = repoOf(repoUrl);
-  const shown = repo ?? "https://github.com/<you>/agent-guard";
-  const zip = repo ? `${repo}/archive/refs/heads/main.zip` : null;
+  const repo = repoOf(repoUrl) ?? DEFAULT_REPO;
+  const shown = repo;
+  const zip = `${repo}/archive/refs/heads/main.zip`;
   return (
     <section className="panel install">
       <div className="eyebrow">Free and open source · runs on your own computer</div>
