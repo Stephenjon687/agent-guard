@@ -6,8 +6,7 @@ const REPO = "https://github.com/Stephenjon687/agent-guard";
 export default function Guide() {
   return (
     <section className="panel install guide">
-      <div className="eyebrow">User guide</div>
-      <h1 className="grad-text install-title">How to use Agent Guard</h1>
+      <h1 className="install-title">How to use Agent Guard</h1>
       <p className="lead">
         Agent Guard watches what Claude Code does on your computer. It stops your secrets (API keys, <code>.env</code>{" "}
         files, SSH keys) from leaking, and warns when something Claude reads tries to trick it. You run it in a
@@ -28,7 +27,7 @@ export default function Guide() {
             things in the dashboard). Then start a <strong>new</strong> Claude Code session.
           </p>
           <p className="small muted">
-            <strong>Keep that window open.</strong> If it's closed, Agent Guard blocks every Claude tool call on purpose,
+            <strong>Keep that window open.</strong> If it’s closed, Agent Guard blocks every Claude tool call on purpose,
             so nobody can switch the guard off by stopping it.
           </p>
         </li>
@@ -36,7 +35,7 @@ export default function Guide() {
         <li>
           <h3>Save your admin token (once)</h3>
           <p className="small muted">
-            The first time something needs your OK, the dashboard asks for your admin token. Paste it in: it's
+            The first time something needs your OK, the dashboard asks for your admin token. Paste it in: it’s
             remembered in your browser, so after that approving and releasing are one click. Lost it? Run:
           </p>
           <Cmd text="agent-guard token" />
@@ -62,9 +61,9 @@ export default function Guide() {
             <tbody>
               <tr><td><code>Blocked</code> (SEND-2/3/5)</td><td>Claude tried to send a secret or your code somewhere untrusted</td><td>Nothing: the guard is working</td></tr>
               <tr><td><code>Waiting for approval</code> (SEND-4)</td><td>A network request after Claude read a secret</td><td>Check it in the dashboard, then <strong>Approve once</strong> or <strong>Deny</strong> (90 seconds)</td></tr>
-              <tr><td><code>INJECT-2</code> warning</td><td>Something Claude read <em>might</em> be an attack (score 0.68 to 0.90)</td><td>Nothing is locked. Have a look if you're curious</td></tr>
+              <tr><td><code>INJECT-2</code> warning</td><td>Something Claude read <em>might</em> be an attack (score 0.68 to 0.90)</td><td>Nothing is locked. Have a look if you’re curious</td></tr>
               <tr><td><code>INJECT-1</code> + Lockdown</td><td>Something Claude read <em>looks</em> like an attack (score 0.90+)</td><td>Network requests need your OK until it ends (see below)</td></tr>
-              <tr><td><code>TAMPER-1</code></td><td>Claude touched Agent Guard's token, settings or installed files</td><td>Expected. Change Agent Guard yourself</td></tr>
+              <tr><td><code>TAMPER-1</code></td><td>Claude touched Agent Guard’s token, settings or installed files</td><td>Expected. Change Agent Guard yourself</td></tr>
               <tr><td><code>server is unreachable</code></td><td>The <code>agent-guard start</code> window was closed</td><td>Run <code>agent-guard start</code> again</td></tr>
             </tbody>
           </table>
@@ -74,8 +73,8 @@ export default function Guide() {
           <h3>End a lockdown</h3>
           <p className="small muted">
             A lockdown <strong>ends by itself after 15 minutes</strong>; the banner shows when. To end it now, click{" "}
-            <strong>"It was a false alarm: release the session"</strong> in the dashboard. The first time, paste your
-            token and click <strong>Release</strong>; after that it's one click. Only you can release a lockdown,
+            <strong>“It was a false alarm: release the session”</strong> in the dashboard. The first time, paste your
+            token and click <strong>Release</strong>; after that it’s one click. Only you can release a lockdown,
             never Claude.
           </p>
         </li>
@@ -92,7 +91,7 @@ export default function Guide() {
             <tbody>
               <tr><td><code>lockdown_score</code></td><td>0.90</td><td>Flags at or above this lock the session. Raise it for fewer lockdowns</td></tr>
               <tr><td><code>lockdown_minutes</code></td><td>15</td><td>How long a lockdown lasts. 0 = only you can end it</td></tr>
-              <tr><td><code>private_read</code></td><td>"allow"</td><td>"ask" makes Claude ask before reading any secret file</td></tr>
+              <tr><td><code>private_read</code></td><td><code>"allow"</code></td><td><code>"ask"</code> makes Claude ask before reading any secret file</td></tr>
               <tr><td><code>approval_wait_seconds</code></td><td>90</td><td>How long Claude waits for you to click Approve</td></tr>
               <tr><td><code>allow_hosts</code></td><td>GitHub, PyPI, npm</td><td>Sites your code may be uploaded to</td></tr>
             </tbody>
@@ -120,16 +119,16 @@ export default function Guide() {
       <details className="install-more">
         <summary>Troubleshooting</summary>
         <p className="small muted">
-          <strong>Every Claude tool call is blocked.</strong> The server isn't running: run <code>agent-guard start</code>.
+          <strong>Every Claude tool call is blocked.</strong> The server isn’t running: run <code>agent-guard start</code>.
           If you uninstalled the package without <code>agent-guard uninstall --user</code> first, remove the Agent Guard
           entries under <code>hooks</code> in <code>~\.claude\settings.json</code> by hand.
         </p>
         <p className="small muted">
-          <strong>"only one usage of each socket address".</strong> Agent Guard is already running in another window.
+          <strong>“only one usage of each socket address”.</strong> Agent Guard is already running in another window.
           Use that one, or press Ctrl+C there and start again.
         </p>
         <p className="small muted">
-          <strong>A normal file got flagged.</strong> A false alarm. Below 0.90 it's only a warning; if it locked the
+          <strong>A normal file got flagged.</strong> A false alarm. Below 0.90 it’s only a warning; if it locked the
           session, release it from the dashboard. Raising <code>lockdown_score</code> means fewer lockdowns.
         </p>
         <p className="small muted">

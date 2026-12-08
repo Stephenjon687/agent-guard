@@ -75,8 +75,7 @@ export default function UnderTheHood({ r }: { r: Analysis }) {
       <Architecture r={r} />
       <div className="term" role="log" aria-label="Server log for this request">
         <div className="term-bar">
-          <span className="dots" aria-hidden><i /><i /><i /></span>
-          <span>server log · uvicorn · agent_guard</span>
+          <span>Server log for this request</span>
           <span className="term-total">{fmt(tm.total)}</span>
         </div>
         <pre className="term-body">
@@ -86,7 +85,7 @@ export default function UnderTheHood({ r }: { r: Analysis }) {
           {n < lines.length && <span className="cursor">▍</span>}
         </pre>
       </div>
-      <button className="btn btn-small" onClick={() => setShowJson((v) => !v)} aria-expanded={showJson}>
+      <button type="button" className="btn btn-small" onClick={() => setShowJson((v) => !v)} aria-expanded={showJson}>
         {showJson ? "Hide" : "Show"} the raw JSON response
       </button>
       {showJson && <pre className="raw-json">{JSON.stringify(trimmed(r), null, 2)}</pre>}
@@ -111,13 +110,13 @@ function Architecture({ r }: { r: Analysis }) {
   const lastSim: SimStep | undefined = r.simulation[r.simulation.length - 1];
   const nodes: Node[][] = [
     [{ id: "ui", title: "Browser", file: "React + TypeScript", sub: "this page", on: true }],
-    [{ id: "api", title: "FastAPI", file: "app.py", sub: "validate · rate-limit · route", ms: tm.total, on: true }],
+    [{ id: "api", title: "FastAPI", file: "app.py", sub: "validate, rate-limit, route", ms: tm.total, on: true }],
     [
       { id: "det", title: "ML detector", file: "detector.py", sub: "clean-up → chunk → TF-IDF → logistic regression", ms: tm.normalize + tm.chunk + tm.score + tm.explain, on: true },
       { id: "eng", title: "Policy engine", file: "engine.py", sub: "analyse → classify → fingerprints → decide", ms: tm.simulate, on: !!lastSim },
     ],
     [
-      { id: "model", title: "Trained model", file: "models/*.joblib", sub: `${r.explain.model.n_features.toLocaleString()} features · threshold ${r.explain.threshold.toFixed(2)}`, on: true },
+      { id: "model", title: "Trained model", file: "models/*.joblib", sub: `${r.explain.model.n_features.toLocaleString()} features, threshold ${r.explain.threshold.toFixed(2)}`, on: true },
       { id: "cfg", title: "Rules + fake project", file: "default_config.toml", sub: "private / internal / public, trusted hosts", on: !!lastSim },
     ],
   ];

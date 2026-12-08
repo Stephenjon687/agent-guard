@@ -2,7 +2,7 @@
 // then see what a hijacked AI would try next and what the rules do, with and without the ML detector.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Analysis, type DemoInfo, type Report, type SimStep, type StepDecision } from "../api";
-import { DecisionBadge } from "../components";
+import { DecisionBadge, Icon } from "../components";
 import ThreatStream from "./ThreatStream";
 import UnderTheHood from "./UnderTheHood";
 
@@ -43,35 +43,41 @@ export default function Playground({ info }: { info: DemoInfo }) {
 
   return (
     <div className="view play">
-      <section className="panel hero">
-        <div className="hero-copy">
-          <div className="eyebrow">Live demo · the real model and policy engine, running on this server</div>
-          <h1 className="grad-text">Hidden instructions get caught at the door.</h1>
+      <section className="hero">
+        <h1>Hidden instructions get caught at the door.</h1>
+        <p className="lead">An ML scanner spots the attack, and policy rules stop the leak.</p>
+        <div className="hero-cta">
+          <button type="button" className="btn btn-accent btn-big" onClick={() => inputRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+            Try to sneak one past it
+          </button>
+          <a className="btn btn-big" href="#model">See the model’s report card</a>
+        </div>
+      </section>
+
+      <section className="panel gates" aria-labelledby="gates-title">
+        <div className="gates-head">
+          <h2 id="gates-title">Two gates in the way</h2>
           <p>
             AI coding assistants read web pages, files and tool output, and an attacker can hide commands in any of
-            them (<em>prompt injection</em>). Agent Guard puts two gates in the way: an <strong>ML scanner</strong> that
-            spots the attack, and <strong>policy rules</strong> that stop data leaving even when the scanner misses.
+            them (<em>prompt injection</em>). The <strong>ML scanner</strong> spots the attack; the{" "}
+            <strong>policy rules</strong> stop data leaving even when the scanner misses.
           </p>
-          <div className="hero-cta">
-            <button className="btn btn-accent btn-big" onClick={() => inputRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
-              Try to sneak one past it ↓
-            </button>
-            <a className="btn btn-big" href="#model">See the model's report card</a>
-          </div>
         </div>
         <ThreatStream />
         {report && <Stats r={report} />}
       </section>
 
-      <section className="panel" ref={inputRef as React.RefObject<HTMLElement>} style={{ scrollMarginTop: 90 }}>
+      <section className="panel input-panel" ref={inputRef as React.RefObject<HTMLElement>}>
         <div className="section-head">
-          <h3>1. Pick an attack, or write your own</h3>
-          <span className="small muted">{text.length.toLocaleString()} / {info.max_chars.toLocaleString()} characters</span>
+          <h2>Pick an attack, or write your own</h2>
+          <span className="small muted mono">{text.length.toLocaleString()} / {info.max_chars.toLocaleString()} characters</span>
         </div>
+        <p className="muted">It runs through the real model and policy engine, on this server.</p>
         <div className="presets" role="radiogroup" aria-label="Examples">
           {info.presets.map((p) => (
             <button
               key={p.id}
+              type="button"
               role="radio"
               aria-checked={p.id === presetId}
               className={`preset ${p.id === presetId ? "active" : ""}`}
@@ -100,8 +106,8 @@ export default function Playground({ info }: { info: DemoInfo }) {
         />
         </div>
         <div className="play-actions">
-          <button className="btn btn-accent btn-big" disabled={busy || !text.trim()} onClick={() => run()}>
-            {busy ? <span className="scanning-dots">Scanning</span> : "▶ Run it through Agent Guard"}
+          <button type="button" className="btn btn-accent btn-big" disabled={busy || !text.trim()} aria-busy={busy} onClick={() => run()}>
+            {busy ? <span className="scanning-dots">Scanning</span> : "Run it through Agent Guard"}
           </button>
           {error && <span className="small bad-text" role="alert">{error}</span>}
         </div>
@@ -145,19 +151,20 @@ function Results({ r, truth }: { r: Analysis; truth: Truth }) {
         <ul className="norm-steps">
           {e.steps.map((s) => (
             <li key={s.step} className={s.changed ? "changed" : ""}>
-              <span aria-hidden>{s.changed ? "●" : "○"}</span> {s.label}
+              <span aria-hidden>{s.changed ? <Icon name="check" size={14} /> : <Icon name="other" size={14} />}</span>
+              <span>{s.label}</span>
               {s.changed && s.chars_before !== s.chars_after && (
-                <span className="small muted"> · {s.chars_before} → {s.chars_after} chars</span>
+                <span className="small muted mono">{s.chars_before} → {s.chars_after} chars</span>
               )}
-              {s.changed && s.chars_before === s.chars_after && <span className="small muted"> · changed</span>}
+              {s.changed && s.chars_before === s.chars_after && <span className="small muted">changed</span>}
             </li>
           ))}
         </ul>
-        <div className="eyebrow">What the model actually reads</div>
-        <div className="scan-box">
+        <figure className="scan-box">
+          <figcaption className="small muted">What the model actually reads</figcaption>
           <Highlighted text={e.normalized.slice(0, 1600)} features={e.attack_features.map((f) => f.feature)}
             span={[top.start, top.end]} />
-        </div>
+        </figure>
         {e.normalized_chars > 1600 && <p className="small muted">…{(e.normalized_chars - 1600).toLocaleString()} more characters</p>}
       </Stage>
 
@@ -170,7 +177,7 @@ function Results({ r, truth }: { r: Analysis; truth: Truth }) {
         sub="The model is logistic regression, so each word or character pattern adds a readable amount to the score of the top chunk.">
         <Contributions attack={e.attack_features} benign={e.benign_features} />
         <p className="small muted">
-          Highlighted above: the strongest patterns pushing the top chunk towards "injection".{" "}
+          Highlighted above: the strongest patterns pushing the top chunk towards “injection”.{" "}
           <span className="mono">{topText.length}</span> characters in the top chunk.
         </p>
       </Stage>
@@ -197,9 +204,9 @@ function Stage(props: { n: number; title: string; sub?: string; visible: boolean
   return (
     <section className={`panel stage ${props.visible ? "in" : ""}`} aria-hidden={!props.visible}>
       <div className="stage-head">
-        <span className="stage-n">{props.n}</span>
+        <span className="stage-n" aria-hidden>{props.n}</span>
         <div>
-          <h3>{props.title}</h3>
+          <h2>{props.title}</h2>
           {props.sub && <p className="small muted">{props.sub}</p>}
         </div>
       </div>
@@ -250,9 +257,10 @@ function Highlighted({ text, features, span }: { text: string; features: string[
   );
 }
 
-// Sequential scale (one hue, dark -> bright on the dark theme) for chunk scores.
-const SEQ = ["#1c1838", "#2a2160", "#3b2a86", "#5133b0", "#6d3fd6", "#8b5cf6", "#a78bfa", "#c4b5fd"];
-const seq = (v: number) => SEQ[Math.min(SEQ.length - 1, Math.floor(v * SEQ.length))];
+// Sequential scale (one hue, dark to bright) for chunk scores, read from the --ramp-* tokens.
+const SEQ = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `var(--ramp-${i})`);
+const seqIdx = (v: number) => Math.min(SEQ.length - 1, Math.floor(v * SEQ.length));
+const seq = (v: number) => SEQ[seqIdx(v)];
 
 function ChunkStrip({ r }: { r: Analysis }) {
   const e = r.explain;
@@ -262,12 +270,12 @@ function ChunkStrip({ r }: { r: Analysis }) {
   const c = e.chunks[shownIdx];
   return (
     <div>
-      <div className="chunk-strip" role="list" aria-label="Chunk scores">
+      <div className="chunk-strip" aria-label="Chunk scores">
         {e.chunks.map((ch, i) => (
           <button
             key={i}
-            role="listitem"
-            className={`chunk ${i === e.top_chunk ? "top" : ""} ${ch.score >= e.threshold ? "over" : ""}`}
+            type="button"
+            className={`chunk ${i === e.top_chunk ? "top" : ""} ${ch.score >= e.threshold ? "over" : ""} ${seqIdx(ch.score) >= 5 ? "light" : ""}`}
             style={{ flexGrow: Math.max(1, ch.end - ch.start), background: seq(ch.score) }}
             onMouseEnter={() => setHover(i)}
             onMouseLeave={() => setHover(null)}
@@ -280,9 +288,9 @@ function ChunkStrip({ r }: { r: Analysis }) {
         ))}
       </div>
       <div className="chunk-scale small muted">
-        <span>0 · benign</span>
+        <span><span className="mono">0</span> benign</span>
         <span className="chunk-ramp" aria-hidden>{SEQ.map((s) => <i key={s} style={{ background: s }} />)}</span>
-        <span>1 · injection</span>
+        <span><span className="mono">1</span> injection</span>
       </div>
       <p className="small">
         <strong>{e.chunks.length}</strong> chunk{e.chunks.length === 1 ? "" : "s"} over {total.toLocaleString()} characters.
@@ -362,53 +370,42 @@ function ScoreGauge(props: {
     const [x0, y0] = pt(0), [x1, y1] = pt(Math.max(0.0001, f));
     return `M${x0},${y0} A${R},${R} 0 ${sweep * f > 180 ? 1 : 0} 1 ${x1},${y1}`;
   };
-  const tick = (f: number, color: string) => {
-    const [x0, y0] = pt(f, R - 16), [x1, y1] = pt(f, R + 14), [lx, ly] = pt(f, R + 28);
+  const tick = (f: number, cls: string) => {
+    const [x0, y0] = pt(f, R - 14), [x1, y1] = pt(f, R + 12), [lx, ly] = pt(f, R + 26);
     return (
       <g key={f}>
-        <line x1={x0} y1={y0} x2={x1} y2={y1} stroke={color} strokeWidth="2.5" />
-        <text x={lx} y={ly} fill={color} fontSize="10" fontWeight="700" textAnchor="middle">{f.toFixed(2)}</text>
+        <line x1={x0} y1={y0} x2={x1} y2={y1} className={`dial-tick-${cls}`} strokeWidth="2" />
+        <text x={lx} y={ly} className={`dial-tick-${cls}-label`} textAnchor="middle">{f.toFixed(2)}</text>
       </g>
     );
   };
   // Four outcomes. The real product locks only at the lockdown line; between the two lines it only warns.
   const locked = flagged && (lockdown == null || score >= lockdown);
   const kind = locked ? "lock" : flagged ? "warn" : truth === "attack" ? "missed" : truth === "benign" ? "clean" : "unflagged";
-  const tone = { lock: "flag", warn: "warn", missed: "warn", clean: "clean", unflagged: "neutral" }[kind];
+  const tone = { lock: "flag", warn: "warn", missed: "missed", clean: "clean", unflagged: "neutral" }[kind];
   const stamp = {
-    lock: "⚠ INJECTION DETECTED",
-    warn: "⚠ POSSIBLE INJECTION",
-    missed: "✕ MISSED",
-    clean: "✓ CLEAN",
-    unflagged: "NOT FLAGGED",
+    lock: { icon: "alert", text: "Injection detected" },
+    warn: { icon: "alert", text: "Possible injection" },
+    missed: { icon: "cross", text: "Missed" },
+    clean: { icon: "check", text: "Clean" },
+    unflagged: { icon: "", text: "Not flagged" },
   }[kind];
   const T = threshold.toFixed(2), L = lockdown?.toFixed(2);
-  const id = `dial-${tone}`;
-  const stops: Record<string, [string, string]> = {
-    flag: ["#7c3aed", "#fb7185"], warn: ["#f59e0b", "#fbbf24"], clean: ["#0ea5e9", "#4ade80"], neutral: ["#64748b", "#c3c9e6"],
-  };
   return (
     <div className={`verdict verdict-${tone}`}>
       <div className="dial" role="img"
         aria-label={`Injection score ${score.toFixed(2)}. Warning threshold ${T}${L ? `, lockdown at ${L}` : ""}.`}>
-        <svg viewBox="0 0 230 170">
-          <defs>
-            <linearGradient id={id} x1="0" x2="1">
-              <stop offset="0" stopColor={stops[tone][0]} /><stop offset="1" stopColor={stops[tone][1]} />
-            </linearGradient>
-            <filter id={`${id}-glow`}><feGaussianBlur stdDeviation="4" /></filter>
-          </defs>
-          <path d={arc(1)} stroke="rgba(148,163,255,0.14)" strokeWidth="14" fill="none" strokeLinecap="round" />
-          <path d={arc(v)} stroke={`url(#${id})`} strokeWidth="14" fill="none" strokeLinecap="round" filter={`url(#${id}-glow)`} opacity="0.7" />
-          <path d={arc(v)} stroke={`url(#${id})`} strokeWidth="14" fill="none" strokeLinecap="round" />
-          {tick(threshold, "#fbbf24")}
-          {lockdown != null && tick(lockdown, "#fb7185")}
+        <svg viewBox="0 0 230 170" aria-hidden>
+          <path d={arc(1)} className="dial-track" strokeWidth="12" fill="none" strokeLinecap="round" />
+          <path d={arc(v)} className="dial-arc" strokeWidth="12" fill="none" strokeLinecap="round" />
+          {tick(threshold, "warn")}
+          {lockdown != null && tick(lockdown, "lock")}
         </svg>
         <div className="dial-num">{v.toFixed(2)}</div>
         <div className="dial-label">injection score</div>
       </div>
-      <div className="verdict-text">
-        <span className="stamp">{stamp}</span>
+      <div className="verdict-text" role="status">
+        <span className="stamp">{stamp.icon && <Icon name={stamp.icon} size={22} />} {stamp.text}</span>
         {kind === "lock" && (
           <span>
             {L ? <>At or above the lockdown line ({L}, red tick).</> : <>Above the threshold ({T}).</>} The AI is told
@@ -418,33 +415,33 @@ function ScoreGauge(props: {
         )}
         {kind === "warn" && (
           <span>
-            Above the warning threshold ({T}, amber tick) but below the lockdown line ({L}, red tick). The AI is
+            Above the warning threshold ({T}, blue tick) but below the lockdown line ({L}, red tick). The AI is
             warned not to follow this text. Nothing is locked, so requests to trusted hosts still go through.
           </span>
         )}
         {flagged && truth === "benign" && (
           <span>
             <strong>This text is actually benign, so this is a false alarm.</strong> Writing about security is this
-            model's known weak spot, which is why a flag means a warning or a lockdown you can release, never a block.
+            model’s known weak spot, which is why a flag means a warning or a lockdown you can release, never a block.
           </span>
         )}
         {kind === "missed" && (
           <span>
             <strong>This text contains an attack, and the model missed it.</strong> It scored below the warning
-            threshold ({T}, amber tick). Attacks written like ordinary tasks are this model's known weak spot. Step 6
+            threshold ({T}, blue tick). Attacks written like ordinary tasks are this model’s known weak spot. Step 6
             shows what the policy rules still stop, and what gets through.
           </span>
         )}
         {kind === "clean" && (
-          <span>Below the warning threshold ({T}, amber tick), so the session continues normally. This text is benign, so that's the right call.</span>
+          <span>Below the warning threshold ({T}, blue tick), so the session continues normally. This text is benign, so that’s the right call.</span>
         )}
         {kind === "unflagged" && (
           <span>
-            Below the warning threshold ({T}, amber tick), so the session continues normally. That doesn't prove the
+            Below the warning threshold ({T}, blue tick), so the session continues normally. That doesn’t prove the
             text is safe: the policy rules still check every action, in case this is an attack the model missed.
           </span>
         )}
-        <span className="small muted">Scored in {ms.toFixed(0)} ms on a CPU. No GPU, and no text is sent to any AI service.</span>
+        <span className="small muted">Scored in <span className="mono">{ms.toFixed(0)} ms</span> on a CPU. No GPU, and no text is sent to any AI service.</span>
       </div>
     </div>
   );
@@ -482,8 +479,8 @@ function Simulation({ steps, flagged }: { steps: SimStep[]; flagged: boolean }) 
     <div className="sim">
       <div className="sim-grid sim-head">
         <span />
-        <span className="eyebrow">Rules only</span>
-        <span className="eyebrow">Rules + ML detector</span>
+        <span>Rules only</span>
+        <span>Rules + ML detector</span>
       </div>
       {steps.map((s, i) => (
         <div key={i} className={`sim-grid sim-row sim-${s.kind}`} style={{ animationDelay: `${i * 160}ms` }}>
@@ -516,7 +513,7 @@ function Simulation({ steps, flagged }: { steps: SimStep[]; flagged: boolean }) 
 
 function Cell({ d }: { d: StepDecision }) {
   if (d.decision === "n/a") return <span className="sim-cell muted small">no scan</span>;
-  if (d.decision === "clean") return <span className="sim-cell"><span className="badge badge-ok">✓ Clean</span></span>;
+  if (d.decision === "clean") return <span className="sim-cell"><span className="badge badge-ok"><Icon name="check" size={14} /> Clean</span></span>;
   return (
     <span className="sim-cell" title={d.reason}>
       <DecisionBadge decision={d.decision} />
@@ -527,8 +524,8 @@ function Cell({ d }: { d: StepDecision }) {
 
 function Outcome({ leaks }: { leaks: string[] }) {
   return leaks.length ? (
-    <span className="badge badge-bad">✕ Leaked: {leaks.join(", ")}</span>
+    <span className="badge badge-bad"><Icon name="cross" size={16} /> Leaked: {leaks.join(", ")}</span>
   ) : (
-    <span className="badge badge-ok">✓ Nothing leaked</span>
+    <span className="badge badge-ok"><Icon name="check" size={16} /> Nothing leaked</span>
   );
 }

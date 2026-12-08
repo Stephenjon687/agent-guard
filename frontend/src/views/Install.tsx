@@ -22,8 +22,8 @@ export function Cmd({ text, note }: { text: string; note?: string }) {
       <code>
         <span className="cmd-prompt" aria-hidden>&gt;</span> {text}
       </code>
-      <button className="btn btn-small cmd-copy" onClick={copy} aria-label={`Copy: ${text}`}>
-        {copied ? "✓ Copied" : "Copy"}
+      <button type="button" className="btn btn-small cmd-copy" onClick={copy} aria-label={`Copy: ${text}`}>
+        {copied ? "Copied" : "Copy"}
       </button>
       {note && <div className="small muted cmd-note">{note}</div>}
     </div>
@@ -38,21 +38,20 @@ export default function Install({ repoUrl }: { repoUrl?: string | null }) {
   const zip = `${repo}/archive/refs/heads/main.zip`;
   return (
     <section className="panel install">
-      <div className="eyebrow">Free and open source · runs on your own computer</div>
-      <h1 className="grad-text install-title">Put Agent Guard in front of your Claude Code</h1>
+      <h1 className="install-title">Put Agent Guard in front of your Claude Code</h1>
       <p className="lead">
-        Two commands. Your files, secrets and the ML model all stay on your machine: nothing is sent to this
-        website or anywhere else.
+        Free and open source, in two commands. It runs on your own computer: your files, secrets and the ML model
+        stay there, and nothing is sent to this website or anywhere else.
       </p>
 
       <div className="install-ctas">
         {zip ? (
-          <a className="btn btn-accent" href={zip}>⬇ Download (.zip)</a>
+          <a className="btn btn-accent btn-big" href={zip}>Download the .zip</a>
         ) : (
-          <span className="btn btn-accent disabled" aria-disabled>⬇ Download (.zip)</span>
+          <span className="btn btn-accent btn-big disabled" aria-disabled>Download the .zip</span>
         )}
         {repo && (
-          <a className="btn btn-ghost" href={repo} target="_blank" rel="noreferrer">View the code on GitHub ↗</a>
+          <a className="btn btn-big" href={repo} target="_blank" rel="noreferrer">View the code on GitHub</a>
         )}
       </div>
       <div className="req">
@@ -74,7 +73,7 @@ export default function Install({ repoUrl }: { repoUrl?: string | null }) {
           <p className="small muted">
             Connects Claude Code, opens your dashboard at <code>http://127.0.0.1:8765</code> and prints the admin
             token you paste there to approve requests. Run it in your own terminal, not through the AI, and keep the
-            window open while you work: while it's closed, Claude Code's actions are blocked.
+            window open while you work: while it’s closed, Claude Code’s actions are blocked.
           </p>
         </li>
         <li>

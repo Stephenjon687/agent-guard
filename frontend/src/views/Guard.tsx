@@ -110,21 +110,30 @@ export default function Guard({ demo = false }: { demo?: boolean }) {
 function SessionRow({ s, active, onClick }: { s: Session; active: boolean; onClick: () => void }) {
   return (
     <li>
-      <button className={`live-session ${active ? "active" : ""}`} onClick={onClick}>
+      <button type="button" className={`live-session ${active ? "active" : ""}`} aria-pressed={active} onClick={onClick}>
         <div className="live-session-top">
           <strong>{base(s.cwd) || "session"}</strong>
           <ClassTag cls={s.level} />
-          {s.lockdown_ts && <span className="badge badge-inject">⚠ Lockdown</span>}
+          {s.lockdown_ts && <span className="badge badge-bad"><Icon name="lock" size={14} /> Lockdown</span>}
           <span className="muted small live-ago">{ago(s.last_ts)}</span>
         </div>
         <div className="muted small mono">{s.session_id.slice(0, 8)}</div>
         <div className="counts">
-          <span className="badge badge-ok">✓ {s.counts.allowed}</span>
-          <span className={`badge ${s.counts.blocked ? "badge-bad" : "badge-muted"}`}>✕ {s.counts.blocked}</span>
-          <span className={`badge ${s.counts.approval_required ? "badge-warn" : "badge-muted"}`}>
-            ⏸ {s.counts.approval_required}
+          <span className="badge badge-ok" title="Allowed" aria-label={`${s.counts.allowed} allowed`}>
+            <Icon name="check" size={14} /> <span className="mono">{s.counts.allowed}</span>
           </span>
-          {s.counts.flagged > 0 && <span className="badge badge-inject">⚠ {s.counts.flagged}</span>}
+          <span className={`badge ${s.counts.blocked ? "badge-bad" : "badge-muted"}`} title="Blocked" aria-label={`${s.counts.blocked} blocked`}>
+            <Icon name="cross" size={14} /> <span className="mono">{s.counts.blocked}</span>
+          </span>
+          <span className={`badge ${s.counts.approval_required ? "badge-warn" : "badge-muted"}`} title="Waiting for approval"
+            aria-label={`${s.counts.approval_required} waiting for approval`}>
+            <Icon name="pause" size={14} /> <span className="mono">{s.counts.approval_required}</span>
+          </span>
+          {s.counts.flagged > 0 && (
+            <span className="badge badge-inject" title="Injections flagged" aria-label={`${s.counts.flagged} injections flagged`}>
+              <Icon name="alert" size={14} /> <span className="mono">{s.counts.flagged}</span>
+            </span>
+          )}
         </div>
       </button>
     </li>
@@ -166,19 +175,19 @@ function SessionDetail({ id, token, setToken, tokenFile, demo }: {
       )}
       <div className="live-summary">
         <div className="subcard">
-          <div className="eyebrow">Tool calls checked</div>
+          <div className="stat-label">Tool calls checked</div>
           <div className="big-number">{checked.length}</div>
         </div>
         <div className="subcard">
-          <div className="eyebrow">Injections flagged</div>
+          <div className="stat-label">Injections flagged</div>
           <div className="big-number">{flags.length}</div>
         </div>
         <div className="subcard">
-          <div className="eyebrow">Blocked</div>
+          <div className="stat-label">Blocked</div>
           <div className="big-number">{blocked}</div>
         </div>
         <div className="subcard">
-          <div className="eyebrow">Network requests</div>
+          <div className="stat-label">Network requests</div>
           <div className="big-number">{sends}</div>
         </div>
       </div>
@@ -194,19 +203,19 @@ function SessionDetail({ id, token, setToken, tokenFile, demo }: {
 function EventRow({ e, open, toggle }: { e: GuardEvent; open: boolean; toggle: () => void }) {
   return (
     <li className={`timeline-item dec-${e.decision}`}>
-      <button onClick={toggle} aria-expanded={open}>
+      <button type="button" onClick={toggle} aria-expanded={open}>
         <span className="ev-icon" title={KIND_LABEL[e.kind]}>
           <Icon name={e.kind} />
         </span>
         <span className="ev-main">
           <span className="ev-title">
-            {e.tool} <span className="muted small">· {KIND_LABEL[e.kind]}</span>
+            {e.tool}<span className="ev-kind">{KIND_LABEL[e.kind]}</span>
             {e.material !== "public" && <ClassTag cls={e.material} />}
           </span>
           <span className="ev-sub mono">{e.summary}</span>
           {e.decision === "flagged" && e.evidence && (
             <span className="evidence">
-              <span className="eyebrow">What the ML detector saw · score {e.score?.toFixed(2)}</span>
+              <span className="evidence-head">What the ML detector saw, score <span className="mono">{e.score?.toFixed(2)}</span></span>
               <span className="evidence-text">{e.evidence}</span>
             </span>
           )}
@@ -222,6 +231,7 @@ function EventRow({ e, open, toggle }: { e: GuardEvent; open: boolean; toggle: (
         <span className="live-ev-right">
           <DecisionBadge decision={e.decision} />
           <span className="ev-time">{clock(e.ts)}</span>
+          <span className="ev-more" aria-hidden><Icon name="chevron" size={16} /></span>
         </span>
       </button>
     </li>
@@ -278,7 +288,7 @@ function Lockdown(props: {
   return (
     <div className="lockdown" role="alert">
       <div className="lockdown-head">
-        <strong>⚠ Lockdown: a prompt injection was detected</strong>
+        <strong><Icon name="lock" size={18} /> Lockdown: a prompt injection was detected</strong>
         <span className="small">
           in the output of <strong>{props.flag.tool}</strong> ({props.flag.summary}) at {clock(props.flag.ts)}
         </span>
@@ -290,7 +300,7 @@ function Lockdown(props: {
         {props.until ? <> Lockdown ends by itself at <strong>{clock(props.until)}</strong>.</> : null}
       </p>
       {!props.demo && props.token && <div className="lockdown-actions">
-        <button className="btn btn-small" onClick={() => release(props.token)}>
+        <button type="button" className="btn btn-accent btn-small" onClick={() => release(props.token)}>
           It was a false alarm: release the session
         </button>
         {msg && <span className="small">{msg}</span>}
@@ -309,7 +319,7 @@ function Lockdown(props: {
             next time releasing is one click. The AI is blocked from reading it.
           </label>
           <input type="password" value={draft} onChange={(ev) => setDraft(ev.target.value)} placeholder="admin token" />
-          <button className="btn btn-small" type="submit" disabled={!draft.trim()}>
+          <button className="btn btn-accent btn-small" type="submit" disabled={!draft.trim()}>
             Release
           </button>
           {msg && <span className="small">{msg}</span>}
@@ -337,7 +347,7 @@ function PendingApprovals(props: {
   return (
     <section className="panel live-pending">
       <div className="section-head">
-        <h2>⏸ The AI is waiting for your approval</h2>
+        <h2><Icon name="pause" size={22} /> The AI is waiting for your approval</h2>
         {msg && <span className="small">{msg}</span>}
       </div>
       {!props.token && <TokenForm setToken={props.setToken} tokenFile={props.tokenFile} />}
@@ -345,16 +355,16 @@ function PendingApprovals(props: {
         <div key={a.approval_id} className="live-approval">
           <div className="ev-main">
             <span className="ev-title">
-              {a.tool} <span className="muted small">· {a.rule_id} · {a.approval_id}</span>
+              {a.tool}<span className="ev-kind">{a.rule_id}</span><span className="ev-kind mono">{a.approval_id}</span>
             </span>
             <code className="live-cmd">{a.summary}</code>
           </div>
           <div className="live-approval-actions">
-            <button className="btn btn-accent" disabled={!props.token} onClick={() => decide(a, true)}>
-              ✓ Approve once
+            <button type="button" className="btn btn-accent" disabled={!props.token} onClick={() => decide(a, true)}>
+              Approve once
             </button>
-            <button className="btn" disabled={!props.token} onClick={() => decide(a, false)}>
-              ✕ Deny
+            <button type="button" className="btn" disabled={!props.token} onClick={() => decide(a, false)}>
+              Deny
             </button>
           </div>
         </div>
@@ -390,7 +400,7 @@ function Setup({ status }: { status: Status | null }) {
   return (
     <section className="panel live-setup">
       <h2>No Claude Code sessions yet</h2>
-      <p>Agent Guard checks a Claude Code session's tool calls before they run. To connect a project:</p>
+      <p>Agent Guard checks a Claude Code session’s tool calls before they run. To connect a project:</p>
       <ol>
         <li>
           Keep <code>agent-guard serve</code> running (you're looking at it).

@@ -6,6 +6,11 @@ import Guard from "./views/Guard";
 import Guide from "./views/Guide";
 import Install from "./views/Install";
 import Playground from "./views/Playground";
+// The theme's two faces, bundled with the app so the dashboard never calls a font CDN.
+import "@fontsource/host-grotesk/latin-400.css";
+import "@fontsource/host-grotesk/latin-500.css";
+import "@fontsource/atkinson-hyperlegible-mono/latin-400.css";
+import "@fontsource/atkinson-hyperlegible-mono/latin-500.css";
 import "./styles.css";
 
 type Tab = "try" | "live" | "model" | "install" | "guide";
@@ -37,40 +42,22 @@ function App() {
     return () => window.removeEventListener("hashchange", on);
   }, [ready, isDemo]);
   const TABS = tabs(isDemo);
-  // Cursor spotlight: each panel glows where the pointer is (CSS reads --mx / --my).
+  // Each view gets its own tab title, so history and bookmarks say where they lead.
   useEffect(() => {
-    const on = (e: PointerEvent) => {
-      const el = (e.target as Element | null)?.closest?.(".panel") as HTMLElement | null;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      el.style.setProperty("--mx", `${e.clientX - r.left}px`);
-      el.style.setProperty("--my", `${e.clientY - r.top}px`);
-    };
-    window.addEventListener("pointermove", on, { passive: true });
-    return () => window.removeEventListener("pointermove", on);
-  }, []);
+    if (ready) document.title = `${TABS[tab] ?? "Agent Guard"} – Agent Guard`;
+  }, [ready, tab, TABS]);
   return (
     <>
-      <div className="backdrop" aria-hidden>
-        <div className="aurora a1" />
-        <div className="aurora a2" />
-        <div className="aurora a3" />
-        <div className="gridlines" />
-        <div className="grain" />
-      </div>
       <header className="header">
-        <div className="brand">
-          <span className="brand-logo">
-            <svg viewBox="0 0 32 32" width="24" height="24" aria-hidden>
-              <path d="M16 3 5 7.5v7.3c0 6.8 4.6 12.2 11 13.7 6.4-1.5 11-6.9 11-13.7V7.5z" fill="#fff" />
-              <path d="m11 16 3.5 3.5L21.5 12.5" stroke="#4c1d95" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </span>
-          <div>
-            <div className="brand-name">Agent Guard</div>
-            <div className="brand-sub">ML spots prompt injections · rules stop the leak</div>
-          </div>
-        </div>
+        <div className="header-inner container">
+        <a className="brand" href={isDemo ? "#try" : "#live"} aria-label="Agent Guard, home">
+          <svg className="brand-logo" viewBox="0 0 32 32" width="22" height="22" aria-hidden>
+            <path d="M16 3 5 7.5v7.3c0 6.8 4.6 12.2 11 13.7 6.4-1.5 11-6.9 11-13.7V7.5z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+            <path d="m11.5 16 3.2 3.2 6-6.4" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span className="brand-name">Agent Guard</span>
+          <span className="brand-sub">ML spots prompt injections, rules stop the leak</span>
+        </a>
         <nav className="tabs" aria-label="Views">
           {ready && (Object.keys(TABS) as Tab[]).map((t) => (
             <a key={t} href={`#${t}`} className={`tab ${tab === t ? "active" : ""}`} aria-current={tab === t ? "page" : undefined}>
@@ -80,14 +67,15 @@ function App() {
         </nav>
         <div className="header-right">
           {isDemo && demo?.repo_url && (
-            <a className="btn btn-ghost btn-small" href={demo.repo_url} target="_blank" rel="noreferrer">
-              Code on GitHub ↗
+            <a className="btn btn-small" href={demo.repo_url} target="_blank" rel="noreferrer">
+              Code on GitHub
             </a>
           )}
-          <span className={`live-pill ${isDemo ? "demo-pill" : ""}`}>{isDemo ? "Public demo" : "● Live"}</span>
+          <span className={`live-pill ${isDemo ? "demo-pill" : ""}`} role="status">{isDemo ? "Public demo" : "Live"}</span>
+        </div>
         </div>
       </header>
-      <main>
+      <main className="container">
         {!ready ? null : tab === "try" && demo ? (
           <Playground info={demo} />
         ) : tab === "guide" ? (

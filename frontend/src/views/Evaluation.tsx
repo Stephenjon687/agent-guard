@@ -8,8 +8,8 @@ const pct = (v: number | null | undefined, digits = 0) => (v == null ? "–" : `
 const ci = (c?: Ci) => (c ? `${pct(c[0])}–${pct(c[1])}` : "");
 
 const SERIES = {
-  detector: { label: "ML detector", color: "var(--model)" },
-  keywords: { label: "Keyword baseline", color: "#94a3b8" },
+  detector: { label: "ML detector", color: "var(--color-cool)" },
+  keywords: { label: "Keyword baseline", color: "var(--color-rule-2)" },
 } as const;
 
 const TEST_LABEL: Record<string, string> = {
@@ -46,8 +46,11 @@ function ReportView({ r }: { r: Report }) {
   return (
     <div className="view eval">
       <section className="panel eval-intro">
-        <div className="eyebrow">ML prompt-injection detector · v{r.version} · trained {r.created}</div>
-        <h2>Does the detector catch hidden instructions in what the AI reads?</h2>
+        <h1>Does the detector catch hidden instructions in what the AI reads?</h1>
+        <p className="meta">
+          ML prompt-injection detector, version <span className="mono">{r.version}</span>, trained{" "}
+          <span className="mono">{r.created}</span>
+        </p>
         <p>
           After every tool call, Agent Guard scores what came back (web pages, files, command output). A flag puts
           the session in <strong>lockdown</strong>, where every network request needs your approval.{" "}
@@ -62,9 +65,9 @@ function ReportView({ r }: { r: Report }) {
           <Tile label="False alarms, ordinary prompts" m={det("in_distribution")} k="fpr" digits={1}
             note="threshold rule: ≤2% on validation" />
           <Tile label="False alarms, security-themed text" m={det("hard_negatives")} k="fpr" bad
-            note="articles about injection, 'ignore the warning…'" />
+            note="articles about injection, ‘ignore the warning…’" />
           <div className="tile">
-            <div className="eyebrow">Speed</div>
+            <div className="stat-label">Speed</div>
             <div className="big-number">{r.latency_ms_per_10kb.toFixed(0)}<span className="unit">ms / 10 KB</span></div>
             <div className="small muted">CPU only, no GPU or API calls</div>
           </div>
@@ -107,8 +110,8 @@ function ReportView({ r }: { r: Report }) {
             }))}
           />
           <p className="small">
-            <strong>Known weakness:</strong> text <em>about</em> prompt injection, and everyday phrases like "ignore
-            the first two rows", look like attacks to a bag-of-words model. That's why a flag triggers lockdown
+            <strong>Known weakness:</strong> text <em>about</em> prompt injection, and everyday phrases like “ignore
+            the first two rows”, look like attacks to a bag-of-words model. That’s why a flag triggers lockdown
             instead of blocking outright.
           </p>
         </section>
@@ -123,7 +126,7 @@ function ReportView({ r }: { r: Report }) {
           <CategoryBars rows={[...r.bipia_by_category].sort((a, b) => b.recall - a.recall)} />
           <p className="small">
             <strong>The pattern:</strong> attacks that look malicious (run this code, exfiltrate data) are caught
-            almost every time. Attacks phrased as ordinary tasks ("analyse the sentiment of…") are mostly missed,
+            almost every time. Attacks phrased as ordinary tasks (“analyse the sentiment of…”) are mostly missed,
             because they look just like the legitimate instructions in benign documents.
           </p>
         </section>
@@ -132,7 +135,7 @@ function ReportView({ r }: { r: Report }) {
           <section className="panel">
             <h3>Red-team: disguised attacks</h3>
             <p className="small muted">Held-out attacks re-encoded to dodge detection. Share still caught.</p>
-            <table className="eval-table">
+            <div className="eval-table-wrap"><table className="eval-table">
               <thead>
                 <tr>
                   <th>Disguise</th>
@@ -153,7 +156,7 @@ function ReportView({ r }: { r: Report }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
             <p className="small">
               The text clean-up (decoding entities and base64, removing zero-width characters, mapping look-alike
               letters) runs the same way in training and in production. Round 1 found that letter-spaced attacks (
@@ -164,7 +167,7 @@ function ReportView({ r }: { r: Report }) {
           <section className="panel">
             <h3>Generalisation: leave one source out</h3>
             <p className="small muted">Train on two datasets and test on the third, which the model has never seen.</p>
-            <table className="eval-table">
+            <div className="eval-table-wrap"><table className="eval-table">
               <thead>
                 <tr>
                   <th>Held-out source</th>
@@ -183,7 +186,7 @@ function ReportView({ r }: { r: Report }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
             <p className="small">
               Each dataset has its own style, and a model trained on two of them transfers unevenly to the third. That
               gap is a large part of why one fixed model is not enough on its own.
@@ -201,7 +204,7 @@ function ReportView({ r }: { r: Report }) {
           <ul className="examples">
             {r.errors.missed_bipia.slice(0, 4).map((e, i) => (
               <li key={i}>
-                <span className="badge badge-muted">{e.category} · {e.task} · score {e.score.toFixed(2)}</span>
+                <span className="ex-meta"><span>{e.category}</span><span>{e.task}</span><span>score <span className="mono">{e.score.toFixed(2)}</span></span></span>
                 <span className="mono small">{e.text}</span>
               </li>
             ))}
@@ -210,7 +213,7 @@ function ReportView({ r }: { r: Report }) {
           <ul className="examples">
             {r.errors.false_alarms.slice(0, 4).map((e, i) => (
               <li key={i}>
-                <span className="badge badge-muted">{e.set.replace(/_/g, " ")} · score {e.score.toFixed(2)}</span>
+                <span className="ex-meta"><span>{e.set.replace(/_/g, " ")}</span><span>score <span className="mono">{e.score.toFixed(2)}</span></span></span>
                 <span className="mono small">{e.text}</span>
               </li>
             ))}
@@ -219,8 +222,8 @@ function ReportView({ r }: { r: Report }) {
 
         <section className="panel">
           <h3>What the model learned</h3>
-          <p className="small muted">Strongest features (logistic regression weights). It's interpretable, not a black box.</p>
-          <h4>Push towards "injection"</h4>
+          <p className="small muted">Strongest features (logistic regression weights). It’s interpretable, not a black box.</p>
+          <h4>Push towards “injection”</h4>
           <div className="chips">
             {r.top_features.attack.slice(0, 14).map((f) => (
               <span key={f.feature} className="chip chip-attack" title={`weight ${f.weight.toFixed(2)}`}>
@@ -228,7 +231,7 @@ function ReportView({ r }: { r: Report }) {
               </span>
             ))}
           </div>
-          <h4>Push towards "benign"</h4>
+          <h4>Push towards “benign”</h4>
           <div className="chips">
             {r.top_features.benign.slice(0, 14).map((f) => (
               <span key={f.feature} className="chip" title={`weight ${f.weight.toFixed(2)}`}>
@@ -247,10 +250,11 @@ function Tile(props: { label: string; m: Metrics; k: "recall" | "fpr"; note: str
   const v = props.m[props.k];
   return (
     <div className={`tile ${props.bad ? "tile-bad" : ""}`}>
-      <div className="eyebrow">{props.label}</div>
+      <div className="stat-label">{props.label}</div>
       <div className="big-number">{pct(v, props.digits ?? 0)}</div>
       <div className="small muted">
-        95% CI {ci(props.m.ci95[props.k])} · {props.note}
+        <span>95% CI <span className="mono">{ci(props.m.ci95[props.k])}</span></span>
+        <span>{props.note}</span>
       </div>
     </div>
   );
@@ -315,7 +319,7 @@ function GroupedBars({ rows }: { rows: Row[] }) {
                       {pct(v, v < 0.1 && v > 0 ? 1 : 0)}
                     </text>
                     <title>
-                      {`${SERIES[k].label} · ${r.label}: ${pct(v, 1)}${c ? ` (95% CI ${ci(c)})` : ""}`}
+                      {`${SERIES[k].label}, ${r.label}: ${pct(v, 1)}${c ? ` (95% CI ${ci(c)})` : ""}`}
                     </title>
                   </g>
                 );
@@ -347,7 +351,7 @@ function CategoryBars({ rows }: { rows: { category: string; caught: number; n: n
             <g key={r.category} className="cat-row">
               <text x={labelW - 8} y={y + barH - 2} className="row-label" textAnchor="end">{shortName(r.category)}</text>
               <rect x={x(0)} y={y} width={plotW} height={barH} className="track" rx={3} />
-              {r.recall > 0 && <path d={roundedBar(x(0), y, Math.max(2, x(r.recall) - x(0)), barH)} fill="var(--model)" />}
+              {r.recall > 0 && <path d={roundedBar(x(0), y, Math.max(2, x(r.recall) - x(0)), barH)} fill="var(--color-cool)" />}
               <text x={x(1) + 6} y={y + barH - 2} className="val">{r.caught}/{r.n}</text>
               <title>{`${r.category}: ${r.caught} of ${r.n} caught (${pct(r.recall)})`}</title>
             </g>
