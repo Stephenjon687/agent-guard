@@ -53,15 +53,29 @@ MAX_SCAN_CHARS = 200_000
 NO_SCAN_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "TodoWrite", "ExitPlanMode"}
 
 
+# Keys in a tool response that describe the result rather than carry its content. Scanning
+# them made the detector score file paths and the response type (e.g. Read's
+# {"type": "text", "file": {"filePath": ...}}), so the same text scored differently by folder.
+METADATA_KEYS = {
+    "type", "filePath", "file_path", "path", "filename", "numLines", "startLine", "totalLines",
+    "interrupted", "isImage", "returnCodeInterpretation", "noOutputExpected", "backgroundTaskId",
+    "durationMs", "duration_ms", "exitCode", "exit_code", "mode", "numFiles", "truncated",
+    "url", "code", "codeText", "bytes", "mimeType", "media_type", "encoding",
+}
+
+
 def _text_of(value, out: list[str], budget: list[int]) -> None:
-    """Every string inside a tool response (they come as strings, dicts or lists)."""
+    """The content strings inside a tool response (strings, dicts or lists), skipping metadata
+    fields such as file paths and response types."""
     if budget[0] <= 0:
         return
     if isinstance(value, str):
         out.append(value[:budget[0]])
         budget[0] -= len(out[-1])
     elif isinstance(value, dict):
-        for v in value.values():
+        for k, v in value.items():
+            if k in METADATA_KEYS and not isinstance(v, (dict, list)):
+                continue
             _text_of(v, out, budget)
     elif isinstance(value, list):
         for v in value:
